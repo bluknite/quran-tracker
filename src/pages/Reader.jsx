@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { useSearchParams, useNavigate } from 'react-router-dom'
+import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { updateKhatmProgress, logPageRangeRead, finishKhatm, fetchReadingHistory, undoHighestReadPage } from '../lib/db'
 import pageMapping from '../data/page-verse-mapping.json'
@@ -31,10 +31,49 @@ export const Reader = () => {
     }, [])
 
     const [currentPage, setCurrentPage] = useState(() => findPageBySurahAyah(initialSurah, initialAyah))
+    const [lastSavedPage, setLastSavedPage] = useState(currentPage)
     const [isSaving, setIsSaving] = useState(false)
     const [isUndoing, setIsUndoing] = useState(false)
     const [highestPageRead, setHighestPageRead] = useState(null)
     const lastSavedPageRef = useRef(currentPage)
+    const isFinishingRef = useRef(false)
+
+    const unsavedPages = user && khatmId ? Math.max(0, currentPage - lastSavedPage) : 0
+    const hasUnsavedProgress = unsavedPages > 0
+
+    // Warn before closing/reloading the tab with unsaved reading progress
+    useEffect(() => {
+        if (!hasUnsavedProgress) return
+
+        const handleBeforeUnload = (e) => {
+            e.preventDefault()
+            e.returnValue = ''
+        }
+
+        window.addEventListener('beforeunload', handleBeforeUnload)
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+    }, [hasUnsavedProgress])
+
+    // Guard in-app navigation away from /read when there is unsaved forward progress
+    const blocker = useBlocker(({ currentLocation, nextLocation }) => (
+        Boolean(user && khatmId) &&
+        !isFinishingRef.current &&
+        currentPage > lastSavedPageRef.current &&
+        currentLocation.pathname !== nextLocation.pathname
+    ))
+
+    useEffect(() => {
+        if (blocker.state !== 'blocked') return
+
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape' && !isSaving) {
+                blocker.reset()
+            }
+        }
+
+        window.addEventListener('keydown', handleKeyDown)
+        return () => window.removeEventListener('keydown', handleKeyDown)
+    }, [blocker, isSaving])
 
     // Load highest page read to conditionally determine if we are at the edge
     useEffect(() => {
@@ -121,10 +160,7 @@ export const Reader = () => {
         }
     }
 
-    const saveProgress = async () => {
-        if (!user || !khatmId) return
-        setIsSaving(true)
-
+    const persistCurrentProgress = async () => {
         // We save the START of the current page as the progress bookmark.
         // So next time they load the app, they start exactly on this page.
         await updateKhatmProgress(khatmId, currentMapping.start.surah, currentMapping.start.ayah)
@@ -141,6 +177,14 @@ export const Reader = () => {
         // Update the reference point for the next bulk save.
         // Now, this current unread page becomes the start of the next range!
         lastSavedPageRef.current = currentPage
+        setLastSavedPage(currentPage)
+    }
+
+    const saveProgress = async () => {
+        if (!user || !khatmId) return
+        setIsSaving(true)
+
+        await persistCurrentProgress()
 
         // Update URL to match new saved state
         navigate(`/read?khatmId=${khatmId}&surah=${currentMapping.start.surah}&ayah=${currentMapping.start.ayah}`, { replace: true })
@@ -148,23 +192,44 @@ export const Reader = () => {
         setTimeout(() => setIsSaving(false), 1000)
     }
 
+    const handleSaveAndLeave = async () => {
+        if (!user || !khatmId || isSaving) return
+        setIsSaving(true)
+        try {
+            await persistCurrentProgress()
+            blocker.proceed?.()
+        } finally {
+            setIsSaving(false)
+        }
+    }
+
     const handleFinishKhatm = async () => {
         if (!user || !khatmId) return
         setIsSaving(true)
+        isFinishingRef.current = true
 
-        // Log the final remaining block, specifically INCLUDING page 604.
-        if (currentPage >= lastSavedPageRef.current) {
-            await logPageRangeRead(user.id, khatmId, lastSavedPageRef.current, 604)
+        try {
+            // Log the final remaining block, specifically INCLUDING page 604.
+            if (currentPage >= lastSavedPageRef.current) {
+                await logPageRangeRead(user.id, khatmId, lastSavedPageRef.current, 604)
+            }
+
+            // Reset user progress back to Surah 1, Ayah 1
+            await updateKhatmProgress(khatmId, 1, 1)
+
+            // Mark Khatm as completed
+            await finishKhatm(khatmId)
+
+            lastSavedPageRef.current = 604
+            setLastSavedPage(604)
+
+            // Send the user to the Dashboard to see their updated histogram
+            navigate(`/khatm/${khatmId}`)
+        } catch (err) {
+            isFinishingRef.current = false
+            setIsSaving(false)
+            throw err
         }
-
-        // Reset user progress back to Surah 1, Ayah 1
-        await updateKhatmProgress(khatmId, 1, 1)
-
-        // Mark Khatm as completed
-        await finishKhatm(khatmId)
-
-        // Send the user to the Dashboard to see their updated histogram
-        navigate(`/khatm/${khatmId}`)
     }
 
     const handleUndo = async () => {
@@ -182,8 +247,10 @@ export const Reader = () => {
             }
             setHighestPageRead(newHighest)
 
-            // Adjust the save ref tracker so we don't accidentally re-log the deleted block
-            lastSavedPageRef.current = newHighest ? newHighest + 1 : 1
+            // Adjust the save tracker so we don't accidentally re-log the deleted block
+            const nextSavedPage = newHighest ? newHighest + 1 : 1
+            lastSavedPageRef.current = nextSavedPage
+            setLastSavedPage(nextSavedPage)
         }
 
         setIsUndoing(false)
@@ -315,25 +382,31 @@ export const Reader = () => {
                     ) : (
                         <button
                             onClick={saveProgress}
-                            disabled={isSaving || !user || currentPage <= lastSavedPageRef.current}
+                            disabled={isSaving || !user || currentPage <= lastSavedPage}
                             className={`flex-1 px-4 py-3 rounded-lg font-medium transition ${!user
                                 ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
-                                : (currentPage <= lastSavedPageRef.current)
+                                : (currentPage <= lastSavedPage)
                                     ? 'bg-slate-100/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-500 cursor-default'
                                     : isSaving
                                         ? 'bg-emerald-100/90 text-emerald-600 dark:bg-emerald-900/50'
                                         : 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/20'
                                 }`}
-                            title={!user ? "Sign in to save progress" : (currentPage <= lastSavedPageRef.current ? "Progress is already saved for this page and prior pages. Read on!" : "Save all progress leading up to (not including) this page")}
+                            title={
+                                !user
+                                    ? 'Sign in to save progress'
+                                    : currentPage <= lastSavedPage
+                                        ? 'Progress is already saved for this page and prior pages. Read on!'
+                                        : `Save ${unsavedPages === 1 ? `page ${lastSavedPage}` : `pages ${lastSavedPage}–${currentPage - 1}`} as read`
+                            }
                         >
                             {
                                 isSaving
                                     ? 'Saved!'
-                                    : currentPage < lastSavedPageRef.current
+                                    : currentPage < lastSavedPage
                                         ? 'Previously Read'
-                                        : currentPage === lastSavedPageRef.current
+                                        : currentPage === lastSavedPage
                                             ? 'Flip page to save'
-                                            : 'Save Progress'
+                                            : `Save ${unsavedPages} ${unsavedPages === 1 ? 'Page' : 'Pages'}`
                             }
                         </button>
                     )
@@ -351,6 +424,57 @@ export const Reader = () => {
                     Prev →
                 </button>
             </div>
+
+            {/* Unsaved Progress Leave Guard Modal */}
+            {blocker.state === 'blocked' && (
+                <div
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="unsaved-progress-title"
+                >
+                    <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 text-left">
+                        <h2
+                            id="unsaved-progress-title"
+                            className="text-lg font-bold text-slate-900 dark:text-slate-100"
+                        >
+                            Unsaved Reading Progress
+                        </h2>
+                        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                            You have{' '}
+                            <strong className="text-slate-800 dark:text-slate-200">
+                                {unsavedPages} unsaved {unsavedPages === 1 ? 'page' : 'pages'}
+                            </strong>{' '}
+                            ({unsavedPages === 1 ? `page ${lastSavedPage}` : `pages ${lastSavedPage}–${currentPage - 1}`}).
+                            Would you like to save before leaving?
+                        </p>
+
+                        <div className="mt-6 flex flex-col gap-2.5">
+                            <button
+                                onClick={handleSaveAndLeave}
+                                disabled={isSaving}
+                                className="w-full px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-emerald-500 hover:bg-emerald-600 transition disabled:opacity-50"
+                            >
+                                {isSaving ? 'Saving...' : `Save ${unsavedPages} ${unsavedPages === 1 ? 'Page' : 'Pages'} & Leave`}
+                            </button>
+                            <button
+                                onClick={() => blocker.proceed()}
+                                disabled={isSaving}
+                                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 transition disabled:opacity-50"
+                            >
+                                Leave Without Saving
+                            </button>
+                            <button
+                                onClick={() => blocker.reset()}
+                                disabled={isSaving}
+                                className="w-full px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition disabled:opacity-50"
+                            >
+                                Stay & Keep Reading
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
         </div>
     )

@@ -1,0 +1,321 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider, Link, Outlet, useLocation } from 'react-router-dom'
+import { Reader } from '../Reader'
+import pageMapping from '../../data/page-verse-mapping.json'
+
+const mockAuthState = {
+    user: { id: 'user-1' },
+}
+
+const {
+    updateKhatmProgressMock,
+    logPageRangeReadMock,
+    finishKhatmMock,
+    fetchReadingHistoryMock,
+    undoHighestReadPageMock,
+} = vi.hoisted(() => ({
+    updateKhatmProgressMock: vi.fn(),
+    logPageRangeReadMock: vi.fn(),
+    finishKhatmMock: vi.fn(),
+    fetchReadingHistoryMock: vi.fn(),
+    undoHighestReadPageMock: vi.fn(),
+}))
+
+vi.mock('../../context/AuthContext', () => ({
+    useAuth: () => mockAuthState,
+}))
+
+vi.mock('../../lib/db', () => ({
+    updateKhatmProgress: updateKhatmProgressMock,
+    logPageRangeRead: logPageRangeReadMock,
+    finishKhatm: finishKhatmMock,
+    fetchReadingHistory: fetchReadingHistoryMock,
+    undoHighestReadPage: undoHighestReadPageMock,
+}))
+
+function TestShell() {
+    const location = useLocation()
+    return (
+        <>
+            <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>
+            <Link to="/khatm/khatm-1">Back to Khatm</Link>
+            <Outlet />
+        </>
+    )
+}
+
+function renderReader(initialUrl = '/read?khatmId=khatm-1&surah=2&ayah=142') {
+    const router = createMemoryRouter(
+        [
+            {
+                path: '/',
+                element: <TestShell />,
+                children: [
+                    { path: 'read', element: <Reader /> },
+                    { path: 'khatm/:id', element: <div>Khatm Summary Destination</div> },
+                ],
+            },
+        ],
+        { initialEntries: [initialUrl] }
+    )
+    return render(<RouterProvider router={router} />)
+}
+
+describe('Reader page', () => {
+    let portalEl
+
+    beforeEach(() => {
+        portalEl = document.createElement('div')
+        portalEl.id = 'navbar-center-portal'
+        document.body.appendChild(portalEl)
+
+        mockAuthState.user = { id: 'user-1' }
+        updateKhatmProgressMock.mockReset().mockResolvedValue()
+        logPageRangeReadMock.mockReset().mockResolvedValue()
+        finishKhatmMock.mockReset().mockResolvedValue()
+        fetchReadingHistoryMock.mockReset().mockResolvedValue([])
+        undoHighestReadPageMock.mockReset().mockResolvedValue(true)
+    })
+
+    afterEach(() => {
+        portalEl?.remove()
+        Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 0 })
+    })
+
+    it('loads the correct page image and portaled Surah header from surah/ayah query params and navigates pages', async () => {
+        const user = userEvent.setup()
+        // Surah 2:142 starts on Page 22
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142')
+
+        const pageImg = screen.getByRole('img', { name: 'Quran Page 22' })
+        expect(pageImg).toHaveAttribute('src', expect.stringContaining('/quran-pages/page_022.jpg'))
+        expect(screen.getByText('Al-Baqara')).toBeInTheDocument()
+
+        const pageSelect = screen.getByRole('combobox')
+        expect(pageSelect).toHaveValue('22')
+
+        // Next increments page; Prev decrements page
+        await user.click(screen.getByRole('button', { name: /next/i }))
+        expect(screen.getByRole('img', { name: 'Quran Page 23' })).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: /prev →/i }))
+        expect(screen.getByRole('img', { name: 'Quran Page 22' })).toBeInTheDocument()
+
+        // Direct jump via page dropdown to Page 1 disables Prev
+        await user.selectOptions(pageSelect, '1')
+        expect(screen.getByRole('img', { name: 'Quran Page 1' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /prev →/i })).toBeDisabled()
+    })
+
+    it('shows exact unsaved page count, saves bookmark, and logs only newly completed pages preceding the current page', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+        // Initially disabled on starting page
+        const initialButton = screen.getByRole('button', { name: /flip page to save/i })
+        expect(initialButton).toBeDisabled()
+
+        // Going backwards shows Previously Read (disabled)
+        await user.click(screen.getByRole('button', { name: /prev →/i })) // Page 21
+        expect(screen.getByRole('button', { name: /previously read/i })).toBeDisabled()
+
+        // Advance 1 page past start -> singular "Save 1 Page"
+        await user.selectOptions(screen.getByRole('combobox'), '23')
+        expect(screen.getByRole('button', { name: 'Save 1 Page' })).toBeEnabled()
+
+        // Advance forward to Page 25 (having read 22, 23, 24) -> plural "Save 3 Pages"
+        await user.selectOptions(screen.getByRole('combobox'), '25')
+        const saveButton = screen.getByRole('button', { name: 'Save 3 Pages' })
+        expect(saveButton).toBeEnabled()
+
+        await user.click(saveButton)
+
+        await waitFor(() => {
+            expect(updateKhatmProgressMock).toHaveBeenCalledWith(
+                'khatm-1',
+                pageMapping['25'].start.surah,
+                pageMapping['25'].start.ayah
+            )
+        })
+        await waitFor(() => {
+            expect(screen.getByTestId('location-probe')).toHaveTextContent(
+                `/read?khatmId=khatm-1&surah=${pageMapping['25'].start.surah}&ayah=${pageMapping['25'].start.ayah}`
+            )
+        })
+        expect(logPageRangeReadMock).toHaveBeenCalledWith('user-1', 'khatm-1', 22, 24)
+    })
+
+    it('blocks in-app navigation when unsaved pages exist and supports Stay, Leave Without Saving, and Save & Leave', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+        // Flip forward to Page 25 (3 unsaved pages: 22-24)
+        await user.selectOptions(screen.getByRole('combobox'), '25')
+
+        // Attempt to leave -> blocked with confirmation dialog
+        await user.click(screen.getByRole('link', { name: 'Back to Khatm' }))
+        const dialog = screen.getByRole('dialog')
+        expect(dialog).toHaveTextContent(/Unsaved Reading Progress/i)
+        expect(dialog).toHaveTextContent(/3 unsaved pages/i)
+        expect(dialog).toHaveTextContent(/pages 22–24/i)
+
+        // Stay & Keep Reading keeps user on /read
+        await user.click(screen.getByRole('button', { name: /stay & keep reading/i }))
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(screen.getByRole('img', { name: 'Quran Page 25' })).toBeInTheDocument()
+
+        // Trigger again and save & leave
+        await user.click(screen.getByRole('link', { name: 'Back to Khatm' }))
+        await user.click(screen.getByRole('button', { name: /save 3 pages & leave/i }))
+
+        await waitFor(() => {
+            expect(screen.getByText('Khatm Summary Destination')).toBeInTheDocument()
+        })
+        expect(updateKhatmProgressMock).toHaveBeenCalledWith(
+            'khatm-1',
+            pageMapping['25'].start.surah,
+            pageMapping['25'].start.ayah
+        )
+        expect(logPageRangeReadMock).toHaveBeenCalledWith('user-1', 'khatm-1', 22, 24)
+    })
+
+    it('allows leaving without saving when user confirms discard, and does not block when no unsaved pages exist', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+        await user.click(screen.getByRole('button', { name: /next/i })) // Page 23 (1 unsaved page)
+        await user.click(screen.getByRole('link', { name: 'Back to Khatm' }))
+
+        expect(screen.getByRole('dialog')).toHaveTextContent(/1 unsaved page \(page 22\)/i)
+        await user.click(screen.getByRole('button', { name: /leave without saving/i }))
+
+        await waitFor(() => {
+            expect(screen.getByText('Khatm Summary Destination')).toBeInTheDocument()
+        })
+        expect(updateKhatmProgressMock).not.toHaveBeenCalled()
+        expect(logPageRangeReadMock).not.toHaveBeenCalled()
+    })
+
+    it('attaches beforeunload warning only while there is unsaved progress', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+        // No unsaved pages yet -> beforeunload should not be prevented
+        const initialEvent = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(initialEvent)
+        expect(initialEvent.defaultPrevented).toBe(false)
+
+        // Flip forward -> beforeunload should be prevented
+        await user.click(screen.getByRole('button', { name: /next/i })) // Page 23
+        const unsavedEvent = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(unsavedEvent)
+        expect(unsavedEvent.defaultPrevented).toBe(true)
+
+        // Save progress -> beforeunload should no longer be prevented
+        await user.click(screen.getByRole('button', { name: 'Save 1 Page' }))
+        await waitFor(() => {
+            expect(logPageRangeReadMock).toHaveBeenCalledWith('user-1', 'khatm-1', 22, 22)
+        })
+        const afterSaveEvent = new Event('beforeunload', { cancelable: true })
+        window.dispatchEvent(afterSaveEvent)
+        expect(afterSaveEvent.defaultPrevented).toBe(false)
+    })
+
+    it('shows Undo Read Page when viewing the highest logged page and undoes it', async () => {
+        const user = userEvent.setup()
+        fetchReadingHistoryMock
+            .mockResolvedValueOnce([{ page_number: 21, read_at: '2026-03-10T10:00:00.000Z' }])
+            .mockResolvedValueOnce([{ page_number: 20, read_at: '2026-03-10T09:00:00.000Z' }])
+
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Starts at Page 22
+
+        // Navigate back to highest logged page (21)
+        await user.click(screen.getByRole('button', { name: /prev →/i }))
+
+        const undoButton = await screen.findByRole('button', { name: /undo read page/i })
+        await user.click(undoButton)
+
+        await waitFor(() => {
+            expect(undoHighestReadPageMock).toHaveBeenCalledWith('khatm-1')
+        })
+        // After undo, highest page is now 20, so Page 21 is no longer the undoable edge
+        await waitFor(() => {
+            expect(screen.queryByRole('button', { name: /undo read page/i })).not.toBeInTheDocument()
+        })
+    })
+
+    it('completes Khatm on page 604 without triggering unsaved leave guard and navigates to Khatm page', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=109&ayah=1') // Page 603
+
+        await user.click(screen.getByRole('button', { name: /next/i })) // Page 604
+        expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
+
+        const finishButton = screen.getByRole('button', { name: /finish khatm/i })
+        await user.click(finishButton)
+
+        await waitFor(() => {
+            expect(finishKhatmMock).toHaveBeenCalledWith('khatm-1')
+        })
+        expect(logPageRangeReadMock).toHaveBeenCalledWith('user-1', 'khatm-1', 603, 604)
+        expect(updateKhatmProgressMock).toHaveBeenCalledWith('khatm-1', 1, 1)
+        await waitFor(() => {
+            expect(screen.getByText('Khatm Summary Destination')).toBeInTheDocument()
+        })
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('supports anonymous reading mode without saving progress or blocking navigation', async () => {
+        const user = userEvent.setup()
+        mockAuthState.user = null
+        renderReader('/read')
+
+        expect(screen.getByText(/just reciting/i)).toBeInTheDocument()
+        expect(screen.getByRole('img', { name: 'Quran Page 1' })).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: /next/i }))
+        expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
+
+        // Leaving in anonymous mode should not trigger the leave guard
+        await user.click(screen.getByRole('link', { name: 'Back to Khatm' }))
+        await waitFor(() => {
+            expect(screen.getByText('Khatm Summary Destination')).toBeInTheDocument()
+        })
+        expect(updateKhatmProgressMock).not.toHaveBeenCalled()
+        expect(logPageRangeReadMock).not.toHaveBeenCalled()
+    })
+
+    it('enables RTL touch swipe navigation on touch devices when toggled on', async () => {
+        const user = userEvent.setup()
+        Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 1 })
+
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=1') // Page 2
+
+        const toggle = screen.getByRole('checkbox')
+        const scrollRegion = screen.getByRole('img', { name: 'Quran Page 2' }).parentElement
+
+        // Swipe right while disabled does nothing
+        fireEvent.touchStart(scrollRegion, { targetTouches: [{ clientX: 50 }] })
+        fireEvent.touchMove(scrollRegion, { targetTouches: [{ clientX: 200 }] })
+        fireEvent.touchEnd(scrollRegion)
+        expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
+
+        // Enable swipe toggle
+        await user.click(toggle)
+        expect(localStorage.getItem('quran_swipe_enabled')).toBe('true')
+
+        // Swipe right (deltaX < -50) -> Next page (Page 3)
+        fireEvent.touchStart(scrollRegion, { targetTouches: [{ clientX: 50 }] })
+        fireEvent.touchMove(scrollRegion, { targetTouches: [{ clientX: 200 }] })
+        fireEvent.touchEnd(scrollRegion)
+        expect(screen.getByRole('img', { name: 'Quran Page 3' })).toBeInTheDocument()
+
+        // Swipe left (deltaX > 50) -> Prev page (Page 2)
+        fireEvent.touchStart(scrollRegion, { targetTouches: [{ clientX: 200 }] })
+        fireEvent.touchMove(scrollRegion, { targetTouches: [{ clientX: 50 }] })
+        fireEvent.touchEnd(scrollRegion)
+        expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
+    })
+})
