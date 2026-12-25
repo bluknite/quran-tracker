@@ -5,6 +5,8 @@ import '@testing-library/jest-dom/vitest'
 afterEach(() => {
     cleanup()
     localStorage.clear()
+    document.documentElement.classList.remove('dark')
+    document.documentElement.style.colorScheme = ''
 })
 
 // Polyfill browser APIs not implemented by jsdom

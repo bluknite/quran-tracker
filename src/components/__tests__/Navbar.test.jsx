@@ -73,4 +73,69 @@ describe('Navbar', () => {
         const backLink = screen.getByRole('link')
         expect(backLink).toHaveAttribute('href', '/khatm/khatm-42')
     })
+
+    it('switches App Theme between Light, Dark, and System and updates the root dark class', async () => {
+        const user = userEvent.setup()
+        let systemDark = false
+        const listeners = new Set()
+
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn().mockImplementation((query) => ({
+            matches: query === '(prefers-color-scheme: dark)' ? systemDark : false,
+            media: query,
+            onchange: null,
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
+            addEventListener: vi.fn((_, cb) => listeners.add(cb)),
+            removeEventListener: vi.fn((_, cb) => listeners.delete(cb)),
+            dispatchEvent: vi.fn(),
+        }))
+
+        try {
+            mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+            renderNavbar('/')
+
+            await user.click(screen.getByRole('button', { name: /settings/i }))
+
+            // Defaults to System (currently light)
+            expect(screen.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true')
+            expect(document.documentElement.classList.contains('dark')).toBe(false)
+
+            // Switch explicitly to Dark
+            await user.click(screen.getByRole('button', { name: 'Dark' }))
+            expect(localStorage.getItem('quran_tracker_theme')).toBe('dark')
+            expect(document.documentElement.classList.contains('dark')).toBe(true)
+            expect(document.documentElement.style.colorScheme).toBe('dark')
+
+            // Switch explicitly to Light
+            await user.click(screen.getByRole('button', { name: 'Light' }))
+            expect(localStorage.getItem('quran_tracker_theme')).toBe('light')
+            expect(document.documentElement.classList.contains('dark')).toBe(false)
+            expect(document.documentElement.style.colorScheme).toBe('light')
+
+            // Switch back to System and simulate OS toggling to dark mode
+            await user.click(screen.getByRole('button', { name: 'System' }))
+            expect(localStorage.getItem('quran_tracker_theme')).toBe('system')
+            systemDark = true
+            listeners.forEach((cb) => cb({ matches: true }))
+            expect(document.documentElement.classList.contains('dark')).toBe(true)
+        } finally {
+            window.matchMedia = originalMatchMedia
+        }
+    })
+
+    it('allows unauthenticated guests to open Settings and switch App Theme without showing Sign Out', async () => {
+        const user = userEvent.setup()
+        mockAuthState.user = null
+        renderNavbar('/')
+
+        await user.click(screen.getByRole('button', { name: /settings/i }))
+        expect(screen.getByText('App Theme')).toBeInTheDocument()
+        expect(screen.queryByText('Show Debug Forecasts')).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /sign out/i })).not.toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: 'Dark' }))
+        expect(document.documentElement.classList.contains('dark')).toBe(true)
+        expect(localStorage.getItem('quran_tracker_theme')).toBe('dark')
+    })
 })
