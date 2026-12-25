@@ -3,11 +3,13 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { fetchKhatms, createKhatm } from '../lib/db'
 import {
+    TOTAL_PAGES,
     getKhatmName,
     getCompletedAyahsCount,
     getJuzNumber,
     getPageNumber,
 } from '../lib/quran'
+import { calculateTargetPacing } from '../lib/pacing'
 
 export const Home = () => {
     const { user } = useAuth()
@@ -115,10 +117,17 @@ export const Home = () => {
                     {isActive && (() => {
                         const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
                         const pagesRead = Math.max(0, currentPage - 1)
-                        const pageProgressPercent = Math.min(100, Math.round((pagesRead / 604) * 100))
+                        const pageProgressPercent = Math.min(100, Math.round((pagesRead / TOTAL_PAGES) * 100))
 
                         const ayahsRead = getCompletedAyahsCount(khatm.surah_number, khatm.ayah_number)
                         const ayahProgressPercent = Math.min(100, Math.round((ayahsRead / 6236) * 100))
+
+                        const targetPacing = khatm.target_completion_date
+                            ? calculateTargetPacing({
+                                targetDate: khatm.target_completion_date,
+                                pagesRemaining: Math.max(0, TOTAL_PAGES - pagesRead),
+                            })
+                            : null
 
                         return (
                             <div className="mb-2 mt-2 space-y-3">
@@ -146,6 +155,26 @@ export const Home = () => {
                                         ></div>
                                     </div>
                                 </div>
+                                {targetPacing && (
+                                    <div
+                                        className={`flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg border ${
+                                            targetPacing.isPastDue
+                                                ? 'bg-rose-50/70 dark:bg-rose-500/10 border-rose-200/70 dark:border-rose-500/20 text-rose-700 dark:text-rose-300'
+                                                : 'bg-emerald-50/60 dark:bg-emerald-500/10 border-emerald-200/60 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                        }`}
+                                    >
+                                        <span className="font-medium">
+                                            {targetPacing.isPastDue
+                                                ? `Goal passed (${targetPacing.formattedTargetDate})`
+                                                : `Goal: ${targetPacing.formattedTargetDate}`}
+                                        </span>
+                                        {!targetPacing.isPastDue && targetPacing.requiredPagesLabel && (
+                                            <span className="font-semibold">
+                                                {targetPacing.requiredPagesLabel} p/day
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         )
                     })()}

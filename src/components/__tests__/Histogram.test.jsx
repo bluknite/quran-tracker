@@ -29,6 +29,13 @@ vi.mock('recharts', () => ({
         return <div data-testid="bar-chart" data-bar-count={data.length}>{children}</div>
     },
     Bar: ({ dataKey }) => <div data-testid={`bar-${dataKey}`} />,
+    ReferenceLine: ({ y, label }) => (
+        <div
+            data-testid="goal-reference-line"
+            data-y={y}
+            data-label={typeof label === 'object' ? label.value : label}
+        />
+    ),
     XAxis: () => null,
     YAxis: () => null,
     Tooltip: () => null,
@@ -219,5 +226,81 @@ describe('Histogram', () => {
         expect(screen.getByText('Read: 12 Pages')).toBeInTheDocument()
         expect(screen.getByText('Completed: 1 Juz')).toBeInTheDocument()
         expect(container.firstChild.className).toContain('dark:bg-slate-800')
+    })
+
+    it('shows On Track badge and goal ReferenceLine when active pace meets target finish date', async () => {
+        // Today is Mar 10, 2026. 26 pages read across 2 active days => 13.0 pages/day, 578 remaining.
+        // Target 60 days out (May 8, 2026 => 60 inclusive days) => 578 / 60 = 9.6 pages/day (< 13.0 => On Track)
+        const history = [
+            ...[26, 25, 24, 23, 22].map((p) => ({ page_number: p, read_at: '2026-03-10T10:00:00.000Z' })),
+            ...Array.from({ length: 21 }, (_, i) => ({
+                page_number: 21 - i,
+                read_at: '2026-03-08T10:00:00.000Z',
+            })),
+        ]
+        fetchReadingHistoryMock.mockResolvedValue(history)
+
+        renderHistogram({
+            id: 'khatm-on-track',
+            status: 'active',
+            created_at: '2026-03-08T08:00:00.000Z',
+            completed_at: null,
+            target_completion_date: '2026-05-08',
+        })
+
+        await waitFor(() => {
+            expect(screen.getByText('On Track')).toBeInTheDocument()
+        })
+        expect(screen.getByText(/Goal: 9\.6 pages\/day by May 8, 2026/i)).toBeInTheDocument()
+
+        const refLine = screen.getByTestId('goal-reference-line')
+        expect(refLine).toHaveAttribute('data-y', '9.6')
+        expect(refLine).toHaveAttribute('data-label', 'Goal: 9.6/day')
+    })
+
+    it('shows Behind Pace badge with gap when current pace trails target finish date', async () => {
+        // Today is Mar 10, 2026. 4 pages read across 2 active days => 2.0 pages/day, 600 remaining.
+        // Target Mar 29, 2026 => 20 inclusive days => 600 / 20 = 30 pages/day (+28/day needed)
+        fetchReadingHistoryMock.mockResolvedValue([
+            { page_number: 4, read_at: '2026-03-10T10:00:00.000Z' },
+            { page_number: 3, read_at: '2026-03-10T10:00:00.000Z' },
+            { page_number: 2, read_at: '2026-03-09T10:00:00.000Z' },
+            { page_number: 1, read_at: '2026-03-09T10:00:00.000Z' },
+        ])
+
+        renderHistogram({
+            id: 'khatm-behind',
+            status: 'active',
+            created_at: '2026-03-09T08:00:00.000Z',
+            completed_at: null,
+            target_completion_date: '2026-03-29',
+        })
+
+        await waitFor(() => {
+            expect(screen.getByText('Behind Pace')).toBeInTheDocument()
+        })
+        expect(screen.getByText(/Goal: 30 pages\/day by Mar 29, 2026 \(\+28\/day needed\)/i)).toBeInTheDocument()
+        expect(screen.getByTestId('goal-reference-line')).toHaveAttribute('data-y', '30')
+    })
+
+    it('shows Past Target badge without ReferenceLine when target date has passed', async () => {
+        fetchReadingHistoryMock.mockResolvedValue([
+            { page_number: 2, read_at: '2026-03-10T10:00:00.000Z' },
+            { page_number: 1, read_at: '2026-03-09T10:00:00.000Z' },
+        ])
+
+        renderHistogram({
+            id: 'khatm-overdue',
+            status: 'active',
+            created_at: '2026-03-01T08:00:00.000Z',
+            completed_at: null,
+            target_completion_date: '2026-03-05',
+        })
+
+        await waitFor(() => {
+            expect(screen.getByText('Past Target')).toBeInTheDocument()
+        })
+        expect(screen.getByText(/Target Mar 5, 2026 passed 5d ago/i)).toBeInTheDocument()
+        expect(screen.queryByTestId('goal-reference-line')).not.toBeInTheDocument()
     })
 })

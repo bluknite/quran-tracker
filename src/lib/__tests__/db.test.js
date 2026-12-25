@@ -16,6 +16,7 @@ import {
     getKhatm,
     updateKhatmProgress,
     updateKhatmLabel,
+    updateKhatmTargetDate,
     logPageRead,
     undoHighestReadPage,
     fetchReadingHistory,
@@ -364,6 +365,66 @@ describe('db service', () => {
 
             const bookmark = await deleteReadingHistoryEntries('khatm-1', [1, 2])
             expect(bookmark).toEqual({ surah_number: 1, ayah_number: 1 })
+        })
+    })
+
+    describe('updateKhatmTargetDate and local fallback', () => {
+        it('persists target_completion_date remotely when column exists', async () => {
+            const builder = createQueryBuilder({ error: null })
+            fromMock.mockReturnValue(builder)
+
+            const res = await updateKhatmTargetDate('khatm-1', '2026-04-15')
+
+            expect(res).toEqual({
+                target_completion_date: '2026-04-15',
+                persisted: 'remote',
+            })
+            expect(builder.update).toHaveBeenCalledWith({ target_completion_date: '2026-04-15' })
+            expect(builder.eq).toHaveBeenCalledWith('id', 'khatm-1')
+        })
+
+        it('falls back to localStorage when Supabase lacks target_completion_date column and hydrates in getKhatm', async () => {
+            const missingColBuilder = createQueryBuilder({
+                error: { code: 'PGRST204', message: "Could not find the 'target_completion_date' column" },
+            })
+            fromMock.mockReturnValueOnce(missingColBuilder)
+
+            const res = await updateKhatmTargetDate('khatm-local', '2026-04-20')
+            expect(res).toEqual({
+                target_completion_date: '2026-04-20',
+                persisted: 'local',
+            })
+
+            // getKhatm row without DB column hydrates from localStorage
+            const getBuilder = createQueryBuilder({
+                data: {
+                    id: 'khatm-local',
+                    created_at: '2026-03-01T00:00:00.000Z',
+                    reading_history: [],
+                },
+                error: null,
+            })
+            fromMock.mockReturnValueOnce(getBuilder)
+
+            const hydrated = await getKhatm('khatm-local')
+            expect(hydrated.target_completion_date).toBe('2026-04-20')
+
+            // Clearing removes it from localStorage
+            fromMock.mockReturnValueOnce(missingColBuilder)
+            const cleared = await updateKhatmTargetDate('khatm-local', null)
+            expect(cleared).toEqual({ target_completion_date: null, persisted: 'local' })
+        })
+
+        it('throws on non-schema database errors', async () => {
+            const errorBuilder = createQueryBuilder({
+                error: { code: '42501', message: 'Permission denied' },
+            })
+            fromMock.mockReturnValue(errorBuilder)
+
+            await expect(updateKhatmTargetDate('khatm-1', '2026-04-15')).rejects.toEqual({
+                code: '42501',
+                message: 'Permission denied',
+            })
         })
     })
 })

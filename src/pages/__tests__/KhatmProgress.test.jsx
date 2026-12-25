@@ -13,6 +13,7 @@ const mockAuthState = {
 const {
     getKhatmMock,
     updateKhatmLabelMock,
+    updateKhatmTargetDateMock,
     logManualPageRangeReadMock,
     updateKhatmProgressMock,
     fetchReadingHistoryMock,
@@ -20,6 +21,7 @@ const {
 } = vi.hoisted(() => ({
     getKhatmMock: vi.fn(),
     updateKhatmLabelMock: vi.fn(),
+    updateKhatmTargetDateMock: vi.fn(),
     logManualPageRangeReadMock: vi.fn(),
     updateKhatmProgressMock: vi.fn(),
     fetchReadingHistoryMock: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock('../../context/AuthContext', () => ({
 vi.mock('../../lib/db', () => ({
     getKhatm: getKhatmMock,
     updateKhatmLabel: updateKhatmLabelMock,
+    updateKhatmTargetDate: updateKhatmTargetDateMock,
     logManualPageRangeRead: logManualPageRangeReadMock,
     updateKhatmProgress: updateKhatmProgressMock,
     fetchReadingHistory: fetchReadingHistoryMock,
@@ -44,6 +47,7 @@ vi.mock('../../components/Histogram', () => ({
         <div
             data-testid="histogram-stub"
             data-khatm-id={khatm?.id}
+            data-target-date={khatm?.target_completion_date || ''}
             data-refresh={refreshTrigger}
         />
     ),
@@ -68,6 +72,7 @@ describe('KhatmProgress page', () => {
         mockAuthState.user = { id: 'user-1' }
         getKhatmMock.mockReset()
         updateKhatmLabelMock.mockReset()
+        updateKhatmTargetDateMock.mockReset()
         logManualPageRangeReadMock.mockReset()
         updateKhatmProgressMock.mockReset()
         fetchReadingHistoryMock.mockReset()
@@ -264,5 +269,77 @@ describe('KhatmProgress page', () => {
         await waitFor(() => {
             expect(screen.queryByText('Pages 20–21')).not.toBeInTheDocument()
         })
+    })
+
+    it('lets the user set, display daily pacing for, and clear a target finish date', async () => {
+        const user = userEvent.setup()
+        // Pick a date 9 days from local today => 10 inclusive days
+        const target = new Date()
+        target.setDate(target.getDate() + 9)
+        const targetStr = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`
+
+        getKhatmMock.mockResolvedValue({
+            id: 'khatm-1',
+            user_id: 'user-1',
+            khatm_number: 1,
+            user_label: 'Ramadan',
+            status: 'active',
+            surah_number: 1,
+            ayah_number: 1, // Page 1 => 604 pages remaining; 604 / 10 = 60.4 pages/day
+            started_at: '2026-03-01T12:00:00.000Z',
+            created_at: '2026-03-01T12:00:00.000Z',
+            completed_at: null,
+            target_completion_date: null,
+        })
+        updateKhatmTargetDateMock
+            .mockResolvedValueOnce({ target_completion_date: targetStr, persisted: 'remote' })
+            .mockResolvedValueOnce({ target_completion_date: null, persisted: 'remote' })
+
+        renderKhatmProgress('khatm-1')
+
+        const setGoalBtn = await screen.findByRole('button', { name: /set target date/i })
+        await user.click(setGoalBtn)
+
+        const dateInput = screen.getByLabelText(/target finish date/i)
+        await user.clear(dateInput)
+        await user.type(dateInput, targetStr)
+        await user.click(screen.getByRole('button', { name: /save goal/i }))
+
+        await waitFor(() => {
+            expect(updateKhatmTargetDateMock).toHaveBeenCalledWith('khatm-1', targetStr)
+        })
+        expect(await screen.findByText(/Read 60\.4 pages\/day to finish by/i)).toBeInTheDocument()
+        expect(screen.getByText(/10 days left · 604 pages remaining/i)).toBeInTheDocument()
+        expect(screen.getByTestId('histogram-stub')).toHaveAttribute('data-target-date', targetStr)
+
+        // Clear target date
+        await user.click(screen.getByRole('button', { name: /^clear$/i }))
+        await waitFor(() => {
+            expect(updateKhatmTargetDateMock).toHaveBeenCalledWith('khatm-1', null)
+        })
+        expect(await screen.findByRole('button', { name: /set target date/i })).toBeInTheDocument()
+    })
+
+    it('displays goal outcome on completed Khatms when a target date was set', async () => {
+        getKhatmMock.mockResolvedValue({
+            id: 'khatm-done-goal',
+            user_id: 'user-1',
+            khatm_number: 1,
+            user_label: 'Ramadan',
+            status: 'completed',
+            surah_number: 1,
+            ayah_number: 1,
+            started_at: '2026-03-01T12:00:00.000Z',
+            created_at: '2026-03-01T12:00:00.000Z',
+            completed_at: '2026-03-10T12:00:00.000Z',
+            target_completion_date: '2026-03-15',
+        })
+
+        renderKhatmProgress('khatm-done-goal')
+
+        expect(await screen.findByText('Khatm Completed!')).toBeInTheDocument()
+        expect(
+            screen.getByText(/Finished 5 days ahead of your Mar 15, 2026 goal/i)
+        ).toBeInTheDocument()
     })
 })

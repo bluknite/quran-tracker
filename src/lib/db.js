@@ -1,10 +1,64 @@
 import { supabase } from './supabase'
 import { getPageMapping } from './quran'
+import { normalizeDateOnly } from './pacing'
+
+const LOCAL_TARGET_DATES_KEY = 'quran_tracker_khatm_targets'
+
+const readLocalTargetDates = () => {
+    try {
+        const raw = localStorage.getItem(LOCAL_TARGET_DATES_KEY)
+        if (!raw) return {}
+        const parsed = JSON.parse(raw)
+        return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+        return {}
+    }
+}
+
+const getLocalTargetDate = (khatmId) => {
+    if (!khatmId) return null
+    const map = readLocalTargetDates()
+    return normalizeDateOnly(map[khatmId]) || null
+}
+
+const setLocalTargetDate = (khatmId, targetDate) => {
+    if (!khatmId) return
+    try {
+        const map = readLocalTargetDates()
+        if (targetDate) {
+            map[khatmId] = targetDate
+        } else {
+            delete map[khatmId]
+        }
+        localStorage.setItem(LOCAL_TARGET_DATES_KEY, JSON.stringify(map))
+    } catch {
+        // Ignore storage write errors in restricted browser environments
+    }
+}
+
+const resolveTargetCompletionDate = (row) => {
+    if (!row) return null
+    if (Object.prototype.hasOwnProperty.call(row, 'target_completion_date')) {
+        return normalizeDateOnly(row.target_completion_date)
+    }
+    return getLocalTargetDate(row.id)
+}
+
+const isMissingTargetColumnError = (error) => {
+    if (!error) return false
+    const code = String(error.code || '')
+    const message = String(error.message || '')
+    return (
+        code === 'PGRST204' ||
+        code === '42703' ||
+        /target_completion_date/i.test(message)
+    )
+}
 
 /**
  * Fetches all Khatms for a given user.
  * @param {string} userId - The unique identifier of the user
- * @returns {Promise<Array<{ id: string, khatm_number: number, user_label: string, status: string, surah_number: number, ayah_number: number, created_at: string, completed_at: string }>>}
+ * @returns {Promise<Array<{ id: string, khatm_number: number, user_label: string, status: string, surah_number: number, ayah_number: number, created_at: string, completed_at: string, target_completion_date: string | null }>>}
  */
 export const fetchKhatms = async (userId) => {
     if (!userId) return []
@@ -41,7 +95,8 @@ export const fetchKhatms = async (userId) => {
         return {
             ...khatm,
             last_read_at: lastReadDate,
-            started_at: startReadDate
+            started_at: startReadDate,
+            target_completion_date: resolveTargetCompletionDate(khatm),
         }
     })
 
@@ -113,6 +168,7 @@ export const getKhatm = async (khatmId) => {
     }
     delete data.reading_history
     data.started_at = startReadDate
+    data.target_completion_date = resolveTargetCompletionDate(data)
 
     return data
 }
@@ -156,6 +212,40 @@ export const updateKhatmLabel = async (khatmId, newLabel) => {
         console.error('Error updating khatm label:', error.message)
         throw error
     }
+}
+
+/**
+ * Updates the optional target_completion_date (YYYY-MM-DD or null) for a specific Khatm.
+ * Persists to Supabase when the column exists, and gracefully falls back to localStorage
+ * if the database migration has not been applied yet.
+ * @param {string} khatmId - The unique identifier of the Khatm
+ * @param {string | null} targetDate - Target finish date (YYYY-MM-DD) or null to clear
+ * @returns {Promise<{ target_completion_date: string | null, persisted: 'remote' | 'local' }>}
+ */
+export const updateKhatmTargetDate = async (khatmId, targetDate) => {
+    if (!khatmId) return { target_completion_date: null, persisted: 'local' }
+
+    const normalizedDate = targetDate ? normalizeDateOnly(targetDate) : null
+    if (targetDate && !normalizedDate) {
+        throw new Error('Invalid target completion date')
+    }
+
+    const { error } = await supabase
+        .from('khatms')
+        .update({ target_completion_date: normalizedDate })
+        .eq('id', khatmId)
+
+    if (error) {
+        if (isMissingTargetColumnError(error)) {
+            setLocalTargetDate(khatmId, normalizedDate)
+            return { target_completion_date: normalizedDate, persisted: 'local' }
+        }
+        console.error('Error updating khatm target date:', error.message)
+        throw error
+    }
+
+    setLocalTargetDate(khatmId, normalizedDate)
+    return { target_completion_date: normalizedDate, persisted: 'remote' }
 }
 
 /**

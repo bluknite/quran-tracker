@@ -5,12 +5,14 @@ import { useToast } from '../context/ToastContext'
 import {
     getKhatm,
     updateKhatmLabel,
+    updateKhatmTargetDate,
     logManualPageRangeRead,
     updateKhatmProgress,
     fetchReadingHistory,
     deleteReadingHistoryEntries,
 } from '../lib/db'
 import {
+    TOTAL_PAGES,
     getKhatmName,
     getJuzNumber,
     getPageNumber,
@@ -18,6 +20,11 @@ import {
     getJuzPageBounds,
     getSurahByNumber,
 } from '../lib/quran'
+import {
+    calculateTargetPacing,
+    calculateCompletedTargetSummary,
+    getLocalDateString,
+} from '../lib/pacing'
 
 const Histogram = lazy(() =>
     import('../components/Histogram').then((module) => ({ default: module.Histogram }))
@@ -79,6 +86,11 @@ export const KhatmProgress = () => {
     const [editLabelValue, setEditLabelValue] = useState('')
     const [savingLabel, setSavingLabel] = useState(false)
 
+    // Target Finish Date State
+    const [isEditingTargetDate, setIsEditingTargetDate] = useState(false)
+    const [targetDateInput, setTargetDateInput] = useState('')
+    const [savingTargetDate, setSavingTargetDate] = useState(false)
+
     // Manual Log State
     const [showManualEntry, setShowManualEntry] = useState(false)
     const [manualStart, setManualStart] = useState('')
@@ -104,6 +116,7 @@ export const KhatmProgress = () => {
                 }
                 setKhatm(data)
                 setEditLabelValue(data.user_label || '')
+                setTargetDateInput(data.target_completion_date || '')
             }
             setLoading(false)
         }
@@ -131,6 +144,17 @@ export const KhatmProgress = () => {
         [activityHistory]
     )
 
+    const targetPacing = useMemo(() => {
+        if (!khatm || khatm.status === 'completed' || !khatm.target_completion_date) return null
+        const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
+        const pagesRead = Math.max(0, currentPage - 1)
+        const pagesRemaining = Math.max(0, TOTAL_PAGES - pagesRead)
+        return calculateTargetPacing({
+            targetDate: khatm.target_completion_date,
+            pagesRemaining,
+        })
+    }, [khatm])
+
     const handleSaveLabel = async () => {
         setSavingLabel(true)
         try {
@@ -144,6 +168,48 @@ export const KhatmProgress = () => {
             showToast('Failed to update label', 'error')
         } finally {
             setSavingLabel(false)
+        }
+    }
+
+    const handleSaveTargetDate = async (e) => {
+        e.preventDefault()
+        if (!khatm?.id) return
+        setSavingTargetDate(true)
+        try {
+            const nextDate = targetDateInput.trim() || null
+            const result = await updateKhatmTargetDate(khatm.id, nextDate)
+            setKhatm((prev) => ({
+                ...prev,
+                target_completion_date: result.target_completion_date,
+            }))
+            setTargetDateInput(result.target_completion_date || '')
+            setIsEditingTargetDate(false)
+            showToast(result.target_completion_date ? 'Target finish date saved' : 'Target finish date cleared')
+        } catch (error) {
+            console.error('Failed to update target finish date', error)
+            showToast('Failed to save target finish date', 'error')
+        } finally {
+            setSavingTargetDate(false)
+        }
+    }
+
+    const handleClearTargetDate = async () => {
+        if (!khatm?.id) return
+        setSavingTargetDate(true)
+        try {
+            await updateKhatmTargetDate(khatm.id, null)
+            setKhatm((prev) => ({
+                ...prev,
+                target_completion_date: null,
+            }))
+            setTargetDateInput('')
+            setIsEditingTargetDate(false)
+            showToast('Target finish date cleared')
+        } catch (error) {
+            console.error('Failed to clear target finish date', error)
+            showToast('Failed to clear target finish date', 'error')
+        } finally {
+            setSavingTargetDate(false)
         }
     }
 
@@ -321,6 +387,10 @@ export const KhatmProgress = () => {
                 const startLocal = new Date(start.getFullYear(), start.getMonth(), start.getDate());
                 const endLocal = new Date(end.getFullYear(), end.getMonth(), end.getDate());
                 const daysElapsed = Math.max(1, Math.floor((endLocal - startLocal) / (1000 * 60 * 60 * 24)) + 1);
+                const completedTarget = calculateCompletedTargetSummary(
+                    khatm.target_completion_date,
+                    khatm.completed_at
+                )
 
                 return (
                     <div className="w-full bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-6 text-center shadow-lg shadow-amber-500/5 dark:shadow-none animate-fade-in flex flex-col items-center gap-2">
@@ -332,6 +402,15 @@ export const KhatmProgress = () => {
                         <p className="text-xs text-amber-600/70 dark:text-amber-400/70 font-medium mt-0.5">
                             Completed in {daysElapsed} day{daysElapsed !== 1 ? 's' : ''}
                         </p>
+                        {completedTarget && (
+                            <p className="text-xs text-amber-700 dark:text-amber-300 font-medium mt-1">
+                                {completedTarget.outcome === 'early'
+                                    ? `Finished ${completedTarget.diffDays} day${completedTarget.diffDays !== 1 ? 's' : ''} ahead of your ${completedTarget.formattedTargetDate} goal`
+                                    : completedTarget.outcome === 'on-time'
+                                        ? `Finished right on your ${completedTarget.formattedTargetDate} goal`
+                                        : `Goal was ${completedTarget.formattedTargetDate} (${completedTarget.diffDays} day${completedTarget.diffDays !== 1 ? 's' : ''} after target)`}
+                            </p>
+                        )}
                     </div>
                 )
             })()}
@@ -419,6 +498,129 @@ export const KhatmProgress = () => {
                                     </>
                                 )
                             })()}
+                        </div>
+
+                        {/* Target Finish Date & Daily Pacing Goal */}
+                        <div className="flex flex-col bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl gap-2 text-left">
+                            {isEditingTargetDate ? (
+                                <form onSubmit={handleSaveTargetDate} className="flex flex-col gap-3">
+                                    <div className="flex items-center justify-between">
+                                        <label
+                                            htmlFor="target-finish-date"
+                                            className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                                        >
+                                            Target Finish Date
+                                        </label>
+                                    </div>
+                                    <div className="flex flex-col sm:flex-row gap-2">
+                                        <input
+                                            id="target-finish-date"
+                                            type="date"
+                                            min={getLocalDateString() || undefined}
+                                            value={targetDateInput}
+                                            onChange={(e) => setTargetDateInput(e.target.value)}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Escape') {
+                                                    setIsEditingTargetDate(false)
+                                                    setTargetDateInput(khatm.target_completion_date || '')
+                                                }
+                                            }}
+                                            className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                                            autoFocus
+                                        />
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="submit"
+                                                disabled={savingTargetDate}
+                                                className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-600 text-white transition-colors disabled:opacity-50"
+                                            >
+                                                {savingTargetDate ? 'Saving...' : 'Save Goal'}
+                                            </button>
+                                            {khatm.target_completion_date && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleClearTargetDate}
+                                                    disabled={savingTargetDate}
+                                                    className="px-3 py-2 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 transition-colors disabled:opacity-50"
+                                                >
+                                                    Clear
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setIsEditingTargetDate(false)
+                                                    setTargetDateInput(khatm.target_completion_date || '')
+                                                }}
+                                                disabled={savingTargetDate}
+                                                className="px-3 py-2 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-700/70 transition-colors disabled:opacity-50"
+                                            >
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </div>
+                                </form>
+                            ) : targetPacing ? (
+                                <>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                            Finish Goal
+                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setTargetDateInput(khatm.target_completion_date || '')
+                                                    setIsEditingTargetDate(true)
+                                                }}
+                                                className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline px-1.5 py-0.5 rounded"
+                                            >
+                                                Edit
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleClearTargetDate}
+                                                disabled={savingTargetDate}
+                                                className="text-xs font-medium text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 px-1.5 py-0.5 rounded transition-colors disabled:opacity-50"
+                                            >
+                                                Clear
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <p
+                                        className={`text-sm font-semibold ${
+                                            targetPacing.isPastDue
+                                                ? 'text-rose-600 dark:text-rose-400'
+                                                : 'text-slate-800 dark:text-slate-100'
+                                        }`}
+                                    >
+                                        {targetPacing.isPastDue
+                                            ? `Target date (${targetPacing.formattedTargetDate}) passed ${targetPacing.daysOverdue} day${targetPacing.daysOverdue !== 1 ? 's' : ''} ago`
+                                            : targetPacing.isToday
+                                                ? `Read ${targetPacing.requiredPagesLabel} ${targetPacing.requiredPagesLabel === '1' ? 'page' : 'pages'} today to finish by ${targetPacing.formattedTargetDate}`
+                                                : `Read ${targetPacing.requiredPagesLabel} pages/day to finish by ${targetPacing.formattedTargetDate}`}
+                                    </p>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        {targetPacing.isPastDue
+                                            ? `${targetPacing.pagesRemaining} pages remaining · update your goal date to recalculate pace`
+                                            : `${targetPacing.daysLeft} day${targetPacing.daysLeft !== 1 ? 's' : ''} left · ${targetPacing.pagesRemaining} pages remaining`}
+                                    </p>
+                                </>
+                            ) : (
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-slate-500 dark:text-slate-400 text-sm">Finish Goal</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setTargetDateInput('')
+                                            setIsEditingTargetDate(true)
+                                        }}
+                                        className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+                                    >
+                                        + Set target date
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     </div>
 

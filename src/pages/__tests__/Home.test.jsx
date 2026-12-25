@@ -164,4 +164,32 @@ describe('Home dashboard', () => {
             expect(screen.getByText('Khatm Detail Destination')).toBeInTheDocument()
         })
     })
+
+    it('displays target finish date and daily pace on active Khatm cards when set', async () => {
+        mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+        const target = new Date()
+        target.setDate(target.getDate() + 9) // 10 inclusive days
+        const targetStr = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`
+
+        fetchKhatmsMock.mockResolvedValue([
+            {
+                id: 'khatm-goal',
+                khatm_number: 1,
+                user_label: 'Ramadan Goal',
+                status: 'active',
+                surah_number: 1,
+                ayah_number: 1, // 604 remaining / 10 days = 60.4 p/day
+                created_at: '2026-03-01T00:00:00.000Z',
+                started_at: '2026-03-01T00:00:00.000Z',
+                last_read_at: '2026-03-10T00:00:00.000Z',
+                completed_at: null,
+                target_completion_date: targetStr,
+            },
+        ])
+
+        renderHome()
+
+        expect(await screen.findByText(/Goal:/i)).toBeInTheDocument()
+        expect(screen.getByText('60.4 p/day')).toBeInTheDocument()
+    })
 })

@@ -2,7 +2,9 @@ import { useEffect, useState, useMemo } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { fetchReadingHistory } from '../lib/db'
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
+import { TOTAL_PAGES, getPageNumber } from '../lib/quran'
+import { calculateTargetPacing } from '../lib/pacing'
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
 
 import juzEndPages from '../data/juz-end-pages.json'
 
@@ -361,6 +363,7 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
 
         return {
             status: 'active',
+            pagesRemaining,
             daysElapsed,
             uniqueActiveDays,
             daysRemaining,
@@ -371,6 +374,8 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
             maxActiveDaysRemaining,
             minActivePace: minActivePace.toFixed(1),
             maxActivePace: maxActivePace.toFixed(1),
+            minActivePaceNum: minActivePace,
+            maxActivePaceNum: maxActivePace,
             minActiveCompletionDate: minActiveCompletionDate ? minActiveCompletionDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'N/A',
             maxActiveCompletionDate: maxActiveCompletionDate ? maxActiveCompletionDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'N/A',
             // Average Active
@@ -387,6 +392,28 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
             medianAllCompletionDate: medianAllCompletionDate ? medianAllCompletionDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'N/A',
         }
     }, [history, khatm])
+
+    const targetPacing = useMemo(() => {
+        if (!khatm || khatm.status === 'completed' || !khatm.target_completion_date) return null
+
+        let pagesRemaining = TOTAL_PAGES
+        if (forecast && typeof forecast.pagesRemaining === 'number') {
+            pagesRemaining = forecast.pagesRemaining
+        } else if (history && history.length > 0) {
+            const maxPage = Math.max(...history.map((entry) => entry.page_number))
+            pagesRemaining = Math.max(0, TOTAL_PAGES - maxPage)
+        } else if (khatm.surah_number && khatm.ayah_number) {
+            const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
+            pagesRemaining = Math.max(0, TOTAL_PAGES - Math.max(0, currentPage - 1))
+        }
+
+        return calculateTargetPacing({
+            targetDate: khatm.target_completion_date,
+            pagesRemaining,
+            minActivePace: forecast?.status === 'active' ? forecast.minActivePaceNum : null,
+            maxActivePace: forecast?.status === 'active' ? forecast.maxActivePaceNum : null,
+        })
+    }, [khatm, history, forecast])
 
     const totalJuzCompleted = useMemo(() => {
         const dayLogs = {}
@@ -418,6 +445,57 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
 
     const rangeHeadingLabel = range === '30d' ? '30 Days' : range === 'all' ? 'All Time' : '14 Days'
 
+    const pacingBadgeMeta = (() => {
+        if (!targetPacing) return null
+        switch (targetPacing.status) {
+            case 'on-track':
+                return {
+                    label: 'On Track',
+                    className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400',
+                }
+            case 'close':
+                return {
+                    label: 'Near Goal Pace',
+                    className: 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400',
+                }
+            case 'behind':
+                return {
+                    label: 'Behind Pace',
+                    className: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400',
+                }
+            case 'overdue':
+                return {
+                    label: 'Past Target',
+                    className: 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400',
+                }
+            default:
+                return {
+                    label: 'Goal Set',
+                    className: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                }
+        }
+    })()
+
+    const renderTargetPacingStatus = () => {
+        if (!targetPacing || !pacingBadgeMeta) return null
+        return (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-left">
+                <span
+                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${pacingBadgeMeta.className}`}
+                >
+                    {pacingBadgeMeta.label}
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                    {targetPacing.isPastDue
+                        ? `Target ${targetPacing.formattedTargetDate} passed ${targetPacing.daysOverdue}d ago`
+                        : targetPacing.status === 'behind' && targetPacing.paceGapLabel
+                            ? `Goal: ${targetPacing.requiredPagesLabel} pages/day by ${targetPacing.formattedTargetDate} (+${targetPacing.paceGapLabel}/day needed)`
+                            : `Goal: ${targetPacing.requiredPagesLabel} pages/day by ${targetPacing.formattedTargetDate}`}
+                </span>
+            </div>
+        )
+    }
+
     return (
         <div className="w-full mt-10">
             <div className="mb-4 px-2 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
@@ -434,9 +512,12 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                             </p>
                         </>
                     ) : !forecast ? (
-                        <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 text-left">
-                            Reading Consistency ({range === 'all' ? 'All Time' : `Last ${rangeHeadingLabel}`})
-                        </h3>
+                        <div>
+                            <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 text-left">
+                                Reading Consistency ({range === 'all' ? 'All Time' : `Last ${rangeHeadingLabel}`})
+                            </h3>
+                            {renderTargetPacingStatus()}
+                        </div>
                     ) : (
                         <div className="flex flex-col gap-3">
                             <div>
@@ -448,7 +529,7 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400 text-left mt-1 mb-1">
                                     Active for {forecast.daysElapsed} Day{forecast.daysElapsed !== 1 ? 's' : ''} ({forecast.uniqueActiveDays} logged)
                                 </p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                <p className="text-xs text-slate-500 dark:text-slate-400 text-left">
                                     {forecast.minActiveDaysRemaining === forecast.maxActiveDaysRemaining
                                         ? forecast.minActiveDaysRemaining
                                         : `${forecast.minActiveDaysRemaining}-${forecast.maxActiveDaysRemaining}`} days remaining at {
@@ -457,6 +538,7 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                                             : `${forecast.minActivePace}-${forecast.maxActivePace}`
                                     } pages/day
                                 </p>
+                                {renderTargetPacingStatus()}
                             </div>
 
                             {showDebug && (
@@ -622,6 +704,24 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                             shape={<CustomJuzBubble />}
                             isAnimationActive={false}
                         />
+                        {khatm.status !== 'completed' &&
+                            targetPacing &&
+                            !targetPacing.isPastDue &&
+                            targetPacing.requiredPagesPerDay > 0 && (
+                                <ReferenceLine
+                                    y={Number(targetPacing.requiredPagesPerDay.toFixed(1))}
+                                    stroke="#f59e0b"
+                                    strokeDasharray="4 4"
+                                    ifOverflow="extendDomain"
+                                    label={{
+                                        value: `Goal: ${targetPacing.requiredPagesLabel}/day`,
+                                        position: 'insideTopRight',
+                                        fill: '#f59e0b',
+                                        fontSize: 10,
+                                        fontWeight: 600,
+                                    }}
+                                />
+                            )}
                     </BarChart>
                 </ResponsiveContainer>
             </div>
