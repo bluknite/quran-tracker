@@ -2,61 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { fetchKhatms, createKhatm } from '../lib/db'
-import quranMeta from '../data/quran-meta.json'
-import pageMapping from '../data/page-verse-mapping.json'
-
-// Helper to get Surah name dynamically, looping every 114
-const getKhatmName = (khatmNumber) => {
-    // 1-based index mapping. 115 becomes 1 again.
-    const surahIndex = ((khatmNumber - 1) % 114) + 1
-    // The meta JSON is usually indexed so surahs[0] is Al-Fatihah
-    const surah = quranMeta.data.surahs.references.find(s => s.number === surahIndex)
-    return surah ? surah.englishName : `Khatm ${khatmNumber}`
-}
-
-// Helper to get total cumulative Ayahs completed overall
-const getCompletedAyahsCount = (surah_number, ayah_number) => {
-    const refs = quranMeta.data.surahs.references
-    let total = 0
-    // Sum all ayahs from fully completed previous Surahs
-    for (let i = 0; i < surah_number - 1; i++) {
-        total += refs[i].numberOfAyahs
-    }
-    // Add completed ayahs from the current active Surah
-    total += Math.max(0, ayah_number - 1)
-    return total
-}
-
-// Helper to determine Juz from current Surah and Ayah
-const getJuzNumber = (surah_number, ayah_number) => {
-    const juzRefs = quranMeta.data.juzs.references
-    let juz = 1
-    for (let i = 0; i < juzRefs.length; i++) {
-        const ref = juzRefs[i]
-        if (
-            surah_number > ref.surah ||
-            (surah_number === ref.surah && ayah_number >= ref.ayah)
-        ) {
-            juz = i + 1
-        } else {
-            break
-        }
-    }
-    return juz
-}
-
-// Helper to get page number based on surah and ayah
-const getPageNumber = (surah, ayah) => {
-    for (const [pageNumStr, data] of Object.entries(pageMapping)) {
-        if (
-            (surah > data.start.surah || (surah === data.start.surah && ayah >= data.start.ayah)) &&
-            (surah < data.end.surah || (surah === data.end.surah && ayah <= data.end.ayah))
-        ) {
-            return parseInt(pageNumStr)
-        }
-    }
-    return 1
-}
+import {
+    getKhatmName,
+    getCompletedAyahsCount,
+    getJuzNumber,
+    getPageNumber,
+} from '../lib/quran'
 
 export const Home = () => {
     const { user } = useAuth()

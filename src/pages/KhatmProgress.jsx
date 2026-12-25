@@ -3,17 +3,14 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { getKhatm, updateKhatmLabel, logManualPageRangeRead, updateKhatmProgress, fetchReadingHistory } from '../lib/db'
 import { Histogram } from '../components/Histogram'
-import quranMeta from '../data/quran-meta.json'
-import pageMapping from '../data/page-verse-mapping.json'
-
-// Helper to get Surah name dynamically, looping every 114
-const getKhatmName = (khatmNumber) => {
-    // 1-based index mapping. 115 becomes 1 again.
-    const surahIndex = ((khatmNumber - 1) % 114) + 1
-    // The meta JSON is usually indexed so surahs[0] is Al-Fatihah
-    const surah = quranMeta.data.surahs.references.find(s => s.number === surahIndex)
-    return surah ? surah.englishName : `Khatm ${khatmNumber}`
-}
+import {
+    getKhatmName,
+    getJuzNumber,
+    getPageNumber,
+    getPageMapping,
+    getJuzPageBounds,
+    getSurahByNumber,
+} from '../lib/quran'
 
 export const KhatmProgress = () => {
     const { id } = useParams()
@@ -84,7 +81,7 @@ export const KhatmProgress = () => {
                     // We want the highest page number achieved in this Khatm, regardless of what date it was logged
                     const latestPage = Math.max(...historyData.map(entry => entry.page_number))
                     const nextPage = Math.min(latestPage + 1, 604)
-                    const nextMapping = pageMapping[nextPage]
+                    const nextMapping = getPageMapping(nextPage)
 
                     if (nextMapping) {
                         await updateKhatmProgress(khatm.id, nextMapping.start.surah, nextMapping.start.ayah)
@@ -112,24 +109,7 @@ export const KhatmProgress = () => {
 
     const currentJuz = useMemo(() => {
         if (!khatm) return null
-
-        const { surah_number, ayah_number } = khatm
-        const juzRefs = quranMeta.data.juzs.references
-
-        // Find the last Juz whose starting verse is before or exactly at our current verse
-        let juz = 1
-        for (let i = 0; i < juzRefs.length; i++) {
-            const ref = juzRefs[i]
-            if (
-                surah_number > ref.surah ||
-                (surah_number === ref.surah && ayah_number >= ref.ayah)
-            ) {
-                juz = i + 1
-            } else {
-                break
-            }
-        }
-        return juz
+        return getJuzNumber(khatm.surah_number, khatm.ayah_number)
     }, [khatm])
 
     if (loading) {
@@ -255,54 +235,8 @@ export const KhatmProgress = () => {
 
                             {/* Inner Juz Progress Bar */}
                             {currentJuz && (() => {
-                                // Extract current page based on bookmark
-                                let currentPage = 1
-                                for (const [pageNumStr, data] of Object.entries(pageMapping)) {
-                                    if (
-                                        (khatm.surah_number > data.start.surah || (khatm.surah_number === data.start.surah && khatm.ayah_number >= data.start.ayah)) &&
-                                        (khatm.surah_number < data.end.surah || (khatm.surah_number === data.end.surah && khatm.ayah_number <= data.end.ayah))
-                                    ) {
-                                        currentPage = parseInt(pageNumStr)
-                                        break
-                                    }
-                                }
-
-                                // Find Juz boundaries
-                                const juzRefs = quranMeta.data.juzs.references
-                                const activeRef = juzRefs[currentJuz - 1] // currentJuz is 1-indexed
-                                const nextRef = currentJuz < 30 ? juzRefs[currentJuz] : null
-
-                                // Find Juz Start Page
-                                let juzStartPage = 1
-                                for (const [pageNumStr, data] of Object.entries(pageMapping)) {
-                                    if (
-                                        (activeRef.surah > data.start.surah || (activeRef.surah === data.start.surah && activeRef.ayah >= data.start.ayah)) &&
-                                        (activeRef.surah < data.end.surah || (activeRef.surah === data.end.surah && activeRef.ayah <= data.end.ayah))
-                                    ) {
-                                        juzStartPage = parseInt(pageNumStr)
-                                        break
-                                    }
-                                }
-
-                                // Find Juz End Page
-                                let juzEndPage = 604
-                                if (nextRef) {
-                                    // The Juz end page is exactly one page *before* the start page of the NEXT Juz,
-                                    // UNLESS the next Juz starts in the middle of a page, in which case the current Juz ends on that same page.
-                                    for (const [pageNumStr, data] of Object.entries(pageMapping)) {
-                                        if (
-                                            (nextRef.surah > data.start.surah || (nextRef.surah === data.start.surah && nextRef.ayah >= data.start.ayah)) &&
-                                            (nextRef.surah < data.end.surah || (nextRef.surah === data.end.surah && nextRef.ayah <= data.end.ayah))
-                                        ) {
-                                            const isExactPageStart = (nextRef.surah === data.start.surah && nextRef.ayah === data.start.ayah)
-                                            juzEndPage = isExactPageStart ? parseInt(pageNumStr) - 1 : parseInt(pageNumStr)
-                                            break
-                                        }
-                                    }
-                                }
-
-                                // Compute math
-                                const totalPagesInJuz = Math.max(1, (juzEndPage - juzStartPage) + 1)
+                                const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
+                                const { startPage: juzStartPage, totalPages: totalPagesInJuz } = getJuzPageBounds(currentJuz)
                                 const pagesReadInJuz = Math.max(0, currentPage - juzStartPage)
                                 const percentComplete = Math.min(100, Math.round((pagesReadInJuz / totalPagesInJuz) * 100))
 
@@ -323,44 +257,47 @@ export const KhatmProgress = () => {
                             })()}
                         </div>
                         <div className="flex flex-col bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl gap-3">
-                            <div className="flex justify-between items-center bg-transparent p-0 rounded-none">
-                                <div className="flex flex-col">
-                                    <span className="text-slate-500 dark:text-slate-400">
-                                        {quranMeta.data.surahs.references.find(s => s.number === khatm.surah_number)?.englishName || 'Surah'}
-                                    </span>
-                                    <span className="text-sm font-arabic text-emerald-600 dark:text-emerald-400 mt-0.5" dir="rtl">
-                                        {quranMeta.data.surahs.references.find(s => s.number === khatm.surah_number)?.name || ''}
-                                    </span>
-                                </div>
-                                <div className="font-medium text-lg text-slate-900 dark:text-white flex items-baseline gap-0.5">
-                                    <span className="text-sm text-slate-400 dark:text-slate-500 font-normal">#</span>
-                                    <span>{khatm.surah_number}</span>
-                                </div>
-                            </div>
-
-                            {/* Inner Surah Progress Bar */}
                             {(() => {
-                                const surahRef = quranMeta.data.surahs.references.find(s => s.number === khatm.surah_number)
-                                if (!surahRef) return null
-
-                                const totalAyahs = surahRef.numberOfAyahs
-                                const currentAyah = khatm.ayah_number
-                                const completedAyahs = Math.max(0, currentAyah - 1)
-                                const percentComplete = Math.min(100, Math.round((completedAyahs / totalAyahs) * 100))
+                                const surahRef = getSurahByNumber(khatm.surah_number)
+                                const totalAyahs = surahRef?.numberOfAyahs || 0
+                                const completedAyahs = Math.max(0, khatm.ayah_number - 1)
+                                const percentComplete = totalAyahs > 0
+                                    ? Math.min(100, Math.round((completedAyahs / totalAyahs) * 100))
+                                    : 0
 
                                 return (
-                                    <div className="w-full mt-1">
-                                        <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
-                                            <span>Ayah {completedAyahs} / {totalAyahs}</span>
-                                            <span className="text-emerald-500">{percentComplete}%</span>
+                                    <>
+                                        <div className="flex justify-between items-center bg-transparent p-0 rounded-none">
+                                            <div className="flex flex-col">
+                                                <span className="text-slate-500 dark:text-slate-400">
+                                                    {surahRef?.englishName || 'Surah'}
+                                                </span>
+                                                <span className="text-sm font-arabic text-emerald-600 dark:text-emerald-400 mt-0.5" dir="rtl">
+                                                    {surahRef?.name || ''}
+                                                </span>
+                                            </div>
+                                            <div className="font-medium text-lg text-slate-900 dark:text-white flex items-baseline gap-0.5">
+                                                <span className="text-sm text-slate-400 dark:text-slate-500 font-normal">#</span>
+                                                <span>{khatm.surah_number}</span>
+                                            </div>
                                         </div>
-                                        <div className="w-full bg-slate-200 dark:bg-slate-700/50 rounded-full h-1.5 overflow-hidden">
-                                            <div
-                                                className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
-                                                style={{ width: `${percentComplete}%` }}
-                                            ></div>
-                                        </div>
-                                    </div>
+
+                                        {/* Inner Surah Progress Bar */}
+                                        {surahRef && (
+                                            <div className="w-full mt-1">
+                                                <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+                                                    <span>Ayah {completedAyahs} / {totalAyahs}</span>
+                                                    <span className="text-emerald-500">{percentComplete}%</span>
+                                                </div>
+                                                <div className="w-full bg-slate-200 dark:bg-slate-700/50 rounded-full h-1.5 overflow-hidden">
+                                                    <div
+                                                        className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
+                                                        style={{ width: `${percentComplete}%` }}
+                                                    ></div>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </>
                                 )
                             })()}
                         </div>

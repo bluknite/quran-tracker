@@ -1,10 +1,9 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { updateKhatmProgress, logPageRangeRead, finishKhatm, fetchReadingHistory, undoHighestReadPage } from '../lib/db'
-import pageMapping from '../data/page-verse-mapping.json'
-import quranMeta from '../data/quran-meta.json'
+import { getPageNumber, getPageMapping, getSurahByNumber } from '../lib/quran'
 
 export const Reader = () => {
     const [searchParams] = useSearchParams()
@@ -15,22 +14,7 @@ export const Reader = () => {
     const initialSurah = parseInt(searchParams.get('surah')) || 1
     const initialAyah = parseInt(searchParams.get('ayah')) || 1
 
-    // Find the page number that contains this surah/ayah
-    const findPageBySurahAyah = useCallback((surah, ayah) => {
-        for (const [pageNumStr, data] of Object.entries(pageMapping)) {
-            const pageNum = parseInt(pageNumStr)
-            // Check if the requested surah/ayah falls within the page's range
-            if (
-                (surah > data.start.surah || (surah === data.start.surah && ayah >= data.start.ayah)) &&
-                (surah < data.end.surah || (surah === data.end.surah && ayah <= data.end.ayah))
-            ) {
-                return pageNum
-            }
-        }
-        return 1 // Default to page 1 if not found
-    }, [])
-
-    const [currentPage, setCurrentPage] = useState(() => findPageBySurahAyah(initialSurah, initialAyah))
+    const [currentPage, setCurrentPage] = useState(() => getPageNumber(initialSurah, initialAyah))
     const [lastSavedPage, setLastSavedPage] = useState(currentPage)
     const [isSaving, setIsSaving] = useState(false)
     const [isUndoing, setIsUndoing] = useState(false)
@@ -124,7 +108,7 @@ export const Reader = () => {
     const touchEndX = useRef(null)
 
     // Current page data
-    const currentMapping = useMemo(() => pageMapping[currentPage], [currentPage])
+    const currentMapping = useMemo(() => getPageMapping(currentPage), [currentPage])
 
     // Handlers for navigation
     const goToNextPage = () => {
@@ -264,7 +248,7 @@ export const Reader = () => {
     // Extract active Surah metadata for the header
     const activeSurahMeta = useMemo(() => {
         if (!currentMapping) return null
-        return quranMeta.data.surahs.references[currentMapping.start.surah - 1]
+        return getSurahByNumber(currentMapping.start.surah)
     }, [currentMapping])
 
     return (

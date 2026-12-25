@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import pageMapping from '../data/page-verse-mapping.json'
+import { getPageMapping } from './quran'
 
 /**
  * Fetches all Khatms for a given user.
@@ -235,7 +235,7 @@ export const undoHighestReadPage = async (khatmId) => {
     }
 
     // 4. Determine Surah/Ayah for the new bookmark
-    const nextStart = pageMapping[String(nextBookmarkPage)].start
+    const nextStart = getPageMapping(nextBookmarkPage).start
 
     // 5. Update the Khatm row backward and ensure it safely returns to active status
     const { error: updateErr } = await supabase
