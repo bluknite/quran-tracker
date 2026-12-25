@@ -109,3 +109,40 @@ export const getJuzPageBounds = (juzNumber) => {
         totalPages: Math.max(1, endPage - startPage + 1),
     }
 }
+
+let cachedSurahs = null
+/**
+ * Returns all 114 Surahs enriched with their starting Madani Mushaf page number.
+ */
+export const getAllSurahs = () => {
+    if (!cachedSurahs) {
+        cachedSurahs = surahRefs.map((surah) => ({
+            ...surah,
+            startPage: getPageNumber(surah.number, 1),
+        }))
+    }
+    return cachedSurahs
+}
+
+let cachedJuzs = null
+/**
+ * Returns all 30 Juzs enriched with starting Surah metadata and page bounds.
+ */
+export const getAllJuzs = () => {
+    if (!cachedJuzs) {
+        cachedJuzs = juzRefs.map((ref, idx) => {
+            const number = idx + 1
+            const bounds = getJuzPageBounds(number)
+            const surah = getSurahByNumber(ref.surah)
+            return {
+                number,
+                startSurah: ref.surah,
+                startAyah: ref.ayah,
+                surahEnglishName: surah?.englishName || `Surah ${ref.surah}`,
+                surahArabicName: surah?.name || '',
+                ...bounds,
+            }
+        })
+    }
+    return cachedJuzs
+}

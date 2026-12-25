@@ -84,17 +84,26 @@ describe('Reader page', () => {
         Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 0 })
     })
 
-    it('loads the correct page image and portaled Surah header from surah/ayah query params and navigates pages', async () => {
+    const jumpToPageViaModal = async (user, pageNum) => {
+        await user.click(screen.getByRole('button', { name: /jump to surah, juz, or page/i }))
+        await user.click(screen.getByRole('tab', { name: 'Page' }))
+        const pageInput = screen.getByLabelText(/page number/i)
+        await user.clear(pageInput)
+        await user.type(pageInput, String(pageNum))
+        await user.click(screen.getByRole('button', { name: /go to page/i }))
+    }
+
+    it('loads the correct page image and portaled Surah/Juz header and supports Quick-Jump navigation', async () => {
         const user = userEvent.setup()
-        // Surah 2:142 starts on Page 22
+        // Surah 2:142 starts on Page 22 (Juz 2)
         renderReader('/read?khatmId=khatm-1&surah=2&ayah=142')
 
         const pageImg = screen.getByRole('img', { name: 'Quran Page 22' })
         expect(pageImg).toHaveAttribute('src', expect.stringContaining('/quran-pages/page_022.jpg'))
         expect(screen.getByText('Al-Baqara')).toBeInTheDocument()
 
-        const pageSelect = screen.getByRole('combobox')
-        expect(pageSelect).toHaveValue('22')
+        const jumpTrigger = screen.getByRole('button', { name: /jump to surah, juz, or page/i })
+        expect(jumpTrigger).toHaveTextContent(/Page 22.*Juz 2/)
 
         // Next increments page; Prev decrements page
         await user.click(screen.getByRole('button', { name: /next/i }))
@@ -103,8 +112,14 @@ describe('Reader page', () => {
         await user.click(screen.getByRole('button', { name: /prev →/i }))
         expect(screen.getByRole('img', { name: 'Quran Page 22' })).toBeInTheDocument()
 
-        // Direct jump via page dropdown to Page 1 disables Prev
-        await user.selectOptions(pageSelect, '1')
+        // Jump to Surah Al-Kahf via Quick-Jump Surah search -> Page 293
+        await user.click(jumpTrigger)
+        await user.type(screen.getByLabelText('Search Surahs'), 'Kahf')
+        await user.click(screen.getByRole('button', { name: /Al-Kahf/i }))
+        expect(screen.getByRole('img', { name: 'Quran Page 293' })).toBeInTheDocument()
+
+        // Jump to Page 1 via Quick-Jump Page tab disables Prev
+        await jumpToPageViaModal(user, 1)
         expect(screen.getByRole('img', { name: 'Quran Page 1' })).toBeInTheDocument()
         expect(screen.getByRole('button', { name: /prev →/i })).toBeDisabled()
     })
@@ -122,11 +137,11 @@ describe('Reader page', () => {
         expect(screen.getByRole('button', { name: /previously read/i })).toBeDisabled()
 
         // Advance 1 page past start -> singular "Save 1 Page"
-        await user.selectOptions(screen.getByRole('combobox'), '23')
+        await jumpToPageViaModal(user, 23)
         expect(screen.getByRole('button', { name: 'Save 1 Page' })).toBeEnabled()
 
         // Advance forward to Page 25 (having read 22, 23, 24) -> plural "Save 3 Pages"
-        await user.selectOptions(screen.getByRole('combobox'), '25')
+        await jumpToPageViaModal(user, 25)
         const saveButton = screen.getByRole('button', { name: 'Save 3 Pages' })
         expect(saveButton).toBeEnabled()
 
@@ -152,7 +167,7 @@ describe('Reader page', () => {
         renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
 
         // Flip forward to Page 25 (3 unsaved pages: 22-24)
-        await user.selectOptions(screen.getByRole('combobox'), '25')
+        await jumpToPageViaModal(user, 25)
 
         // Attempt to leave -> blocked with confirmation dialog
         await user.click(screen.getByRole('link', { name: 'Back to Khatm' }))

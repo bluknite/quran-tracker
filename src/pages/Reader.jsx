@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { updateKhatmProgress, logPageRangeRead, finishKhatm, fetchReadingHistory, undoHighestReadPage } from '../lib/db'
-import { getPageNumber, getPageMapping, getSurahByNumber } from '../lib/quran'
+import { getPageNumber, getPageMapping, getSurahByNumber, getJuzNumber } from '../lib/quran'
+import { QuickJumpModal } from '../components/QuickJumpModal'
 
 export const Reader = () => {
     const [searchParams] = useSearchParams()
@@ -18,6 +19,7 @@ export const Reader = () => {
     const [lastSavedPage, setLastSavedPage] = useState(currentPage)
     const [isSaving, setIsSaving] = useState(false)
     const [isUndoing, setIsUndoing] = useState(false)
+    const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false)
     const [highestPageRead, setHighestPageRead] = useState(null)
     const lastSavedPageRef = useRef(currentPage)
     const isFinishingRef = useRef(false)
@@ -245,10 +247,15 @@ export const Reader = () => {
     const basePath = import.meta.env.BASE_URL.replace(/\/+$/, '')
     const imageUrl = `${basePath}/quran-pages/page_${String(currentPage).padStart(3, '0')}.jpg`
 
-    // Extract active Surah metadata for the header
+    // Extract active Surah & Juz metadata for the header
     const activeSurahMeta = useMemo(() => {
         if (!currentMapping) return null
         return getSurahByNumber(currentMapping.start.surah)
+    }, [currentMapping])
+
+    const currentJuz = useMemo(() => {
+        if (!currentMapping) return 1
+        return getJuzNumber(currentMapping.start.surah, currentMapping.start.ayah)
     }, [currentMapping])
 
     return (
@@ -269,21 +276,25 @@ export const Reader = () => {
                         </div>
                     )}
 
-                    {/* Page Selector */}
+                    {/* Quick Jump Trigger (Page & Juz) */}
                     <div className="flex items-center justify-center mt-1 sm:mt-1.5">
-                        <div className="font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1 bg-slate-100/80 dark:bg-slate-800/80 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700/50 hover:bg-slate-200 dark:hover:bg-slate-700/80 transition-colors">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium text-[10px] sm:text-xs leading-none">Page</span>
-                            <select
-                                value={currentPage}
-                                onChange={(e) => setCurrentPage(parseInt(e.target.value))}
-                                className="bg-transparent text-emerald-600 dark:text-emerald-400 font-bold border-none p-0 pr-4 m-0 outline-none focus:ring-0 cursor-pointer text-center appearance-none text-xs sm:text-sm leading-none"
-                                style={{ backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2310b981' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`, backgroundPosition: 'right 0rem center', backgroundSize: '1.2em 1.2em', backgroundRepeat: 'no-repeat' }}
-                            >
-                                {Array.from({ length: 604 }, (_, i) => i + 1).map(p => (
-                                    <option key={p} value={p} className="text-slate-800">{p}</option>
-                                ))}
-                            </select>
-                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setIsQuickJumpOpen(true)}
+                            aria-label="Jump to Surah, Juz, or Page"
+                            className="font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5 bg-slate-100/80 dark:bg-slate-800/80 px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700/50 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 hover:border-emerald-400/60 transition-colors cursor-pointer"
+                        >
+                            <span className="text-slate-500 dark:text-slate-400 font-medium text-[10px] sm:text-xs leading-none">
+                                Page <strong className="text-emerald-600 dark:text-emerald-400 font-bold">{currentPage}</strong>
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-600 text-[10px] leading-none">•</span>
+                            <span className="text-slate-500 dark:text-slate-400 font-medium text-[10px] sm:text-xs leading-none">
+                                Juz <strong className="text-amber-600 dark:text-amber-400 font-bold">{currentJuz}</strong>
+                            </span>
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20" className="w-3.5 h-3.5 text-emerald-500 shrink-0">
+                                <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M6 8l4 4 4-4" />
+                            </svg>
+                        </button>
                     </div>
                 </div>,
                 document.getElementById('navbar-center-portal')
@@ -408,6 +419,18 @@ export const Reader = () => {
                     Prev →
                 </button>
             </div>
+
+            {/* Quick Jump Modal (Surah / Juz / Page) */}
+            {isQuickJumpOpen && (
+                <QuickJumpModal
+                    currentPage={currentPage}
+                    currentSurahNumber={activeSurahMeta?.number}
+                    currentJuz={currentJuz}
+                    savedPage={khatmId ? lastSavedPage : null}
+                    onSelectPage={setCurrentPage}
+                    onClose={() => setIsQuickJumpOpen(false)}
+                />
+            )}
 
             {/* Unsaved Progress Leave Guard Modal */}
             {blocker.state === 'blocked' && (

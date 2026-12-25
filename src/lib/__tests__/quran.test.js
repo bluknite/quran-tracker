@@ -9,6 +9,8 @@ import {
     getPageNumber,
     getPageMapping,
     getJuzPageBounds,
+    getAllSurahs,
+    getAllJuzs,
 } from '../quran'
 
 describe('quran domain helpers', () => {
@@ -56,5 +58,19 @@ describe('quran domain helpers', () => {
         expect(getJuzPageBounds(1)).toEqual({ startPage: 1, endPage: 21, totalPages: 21 })
         expect(getJuzPageBounds(2)).toEqual({ startPage: 22, endPage: 41, totalPages: 20 })
         expect(getJuzPageBounds(30)).toEqual({ startPage: 582, endPage: 604, totalPages: 23 })
+    })
+
+    it('returns all 114 Surahs and 30 Juzs with accurate startPage metadata', () => {
+        const surahs = getAllSurahs()
+        expect(surahs).toHaveLength(114)
+        expect(surahs[0]).toMatchObject({ number: 1, englishName: 'Al-Faatiha', startPage: 1 })
+        expect(surahs[17]).toMatchObject({ number: 18, englishName: 'Al-Kahf', startPage: 293 })
+        expect(surahs[113]).toMatchObject({ number: 114, englishName: 'An-Naas', startPage: 604 })
+
+        const juzs = getAllJuzs()
+        expect(juzs).toHaveLength(30)
+        expect(juzs[0]).toMatchObject({ number: 1, startSurah: 1, startAyah: 1, startPage: 1, endPage: 21 })
+        expect(juzs[1]).toMatchObject({ number: 2, startSurah: 2, startAyah: 142, surahEnglishName: 'Al-Baqara', startPage: 22, endPage: 41 })
+        expect(juzs[29]).toMatchObject({ number: 30, startSurah: 78, startAyah: 1, startPage: 582, endPage: 604 })
     })
 })
