@@ -40,10 +40,55 @@ const CustomJuzBubble = (props) => {
     return <g>{bubbles}</g>;
 };
 
+// Helper to get local date string YYYY-MM-DD
+const getLocalDateString = (dateInput) => {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
+    const offsetMs = d.getTimezoneOffset() * 60 * 1000
+    const localDate = new Date(d.getTime() - offsetMs)
+    return localDate.toISOString().substring(0, 10)
+}
+
+// Convert YYYY-MM-DD into a DST-safe integer day index
+const dateStringToDayIndex = (dateStr) => {
+    const [year, month, day] = dateStr.split('-').map(Number)
+    return Math.floor(Date.UTC(year, month - 1, day) / 86400000)
+}
+
+// Dark-mode-aware custom Recharts tooltip
+export const CustomTooltip = ({ active, payload, label }) => {
+    if (!active || !payload || payload.length === 0) return null
+
+    const pagesEntry = payload.find((p) => p.dataKey === 'pages')
+    const juzEntry = payload.find((p) => p.dataKey === 'juzsCompleted')
+    const pages = pagesEntry?.value ?? 0
+    const juzs = juzEntry?.value ?? 0
+
+    return (
+        <div className="rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100">
+            <p className="font-semibold text-slate-700 dark:text-slate-200 mb-1">{label}</p>
+            <p className="text-emerald-600 dark:text-emerald-400 font-medium">
+                Read: {pages} {pages === 1 ? 'Page' : 'Pages'}
+            </p>
+            {juzs > 0 && (
+                <p className="text-amber-600 dark:text-amber-400 font-medium mt-0.5">
+                    Completed: {juzs} Juz
+                </p>
+            )}
+        </div>
+    )
+}
+
+const RANGE_OPTIONS = [
+    { id: '14d', label: '14D' },
+    { id: '30d', label: '30D' },
+    { id: 'all', label: 'All' },
+]
+
 export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
     const { user } = useAuth()
     const [history, setHistory] = useState([])
     const [loading, setLoading] = useState(true)
+    const [range, setRange] = useState('14d')
 
     useEffect(() => {
         const loadHistory = async () => {
@@ -56,14 +101,44 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
         loadHistory()
     }, [user, khatm?.id, refreshTrigger])
 
-    // Helper to get local date string YYYY-MM-DD
-    const getLocalDateString = (dateInput) => {
-        const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
-        // Adjust for timezone offset to prevent late-night reads from bleeding
-        const offsetMs = d.getTimezoneOffset() * 60 * 1000;
-        const localDate = new Date(d.getTime() - offsetMs);
-        return localDate.toISOString().substring(0, 10);
-    }
+    // Compute current and longest consecutive-day reading streaks
+    const streaks = useMemo(() => {
+        if (!history || history.length === 0) {
+            return { currentStreak: 0, longestStreak: 0 }
+        }
+
+        const dayIndexSet = new Set(
+            history.map((entry) => dateStringToDayIndex(getLocalDateString(entry.read_at)))
+        )
+        const sortedDays = Array.from(dayIndexSet).sort((a, b) => a - b)
+
+        let longestStreak = 0
+        let run = 0
+        for (let i = 0; i < sortedDays.length; i++) {
+            if (i === 0 || sortedDays[i] === sortedDays[i - 1] + 1) {
+                run += 1
+            } else {
+                run = 1
+            }
+            if (run > longestStreak) longestStreak = run
+        }
+
+        // Current streak allows a grace window if user read yesterday and hasn't read yet today
+        const todayIdx = dateStringToDayIndex(getLocalDateString(new Date()))
+        let currentStreak = 0
+        let cursor = dayIndexSet.has(todayIdx)
+            ? todayIdx
+            : dayIndexSet.has(todayIdx - 1)
+                ? todayIdx - 1
+                : null
+
+        while (cursor !== null && dayIndexSet.has(cursor)) {
+            currentStreak += 1
+            cursor -= 1
+        }
+
+        return { currentStreak, longestStreak }
+    }, [history])
 
     // Process history data into a daily aggregated bar chart
     const chartData = useMemo(() => {
@@ -78,34 +153,42 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
             dayLogs[dateStr].add(entry.page_number)
         })
 
-        // Generate the last 14 days for a clean bar chart view
-        // 1. If completed, freeze the chart relative to the completion date
-        // 2. If active but history exists, anchor it to the most recent read date OR today, whichever is more recent contextually.
-        //    Actually, we want to show the last read date as the very end of the chart so it never looks blank.
-        // 3. Fallback to today.
-
         let anchorDate = new Date()
 
         if (khatm?.completed_at) {
             anchorDate = new Date(khatm.completed_at)
-        } else if (history && history.length > 0) {
-            // Find the most recent date someone actually read a page in this Khatm.
-            // History is already sorted descending by read_at from fetchReadingHistory.
+        } else if (history && history.length > 0 && range !== 'all') {
             const mostRecentLogDate = new Date(history[0].read_at)
-
-            // If the latest read is more than 14 days ago, pull the anchor back to that day.
-            // That way they always see at least the last time they read.
-            // If they read recently, we still anchor to 'today' so the chart aligns to current time natively.
-            const ms14days = 14 * 24 * 60 * 60 * 1000
-            if (new Date() - mostRecentLogDate > ms14days) {
+            const windowDays = range === '30d' ? 30 : 14
+            const msWindow = windowDays * 24 * 60 * 60 * 1000
+            if (new Date() - mostRecentLogDate > msWindow) {
                 anchorDate = mostRecentLogDate
             }
         }
 
+        let totalDays = range === '30d' ? 30 : 14
+        if (range === 'all') {
+            const anchorIdx = dateStringToDayIndex(getLocalDateString(anchorDate))
+            const candidateDates = []
+            if (history && history.length > 0) {
+                history.forEach((entry) => {
+                    candidateDates.push(dateStringToDayIndex(getLocalDateString(entry.read_at)))
+                })
+            }
+            if (khatm?.started_at) {
+                candidateDates.push(dateStringToDayIndex(getLocalDateString(khatm.started_at)))
+            }
+            if (candidateDates.length > 0) {
+                const earliestIdx = Math.min(...candidateDates)
+                totalDays = Math.max(1, anchorIdx - earliestIdx + 1)
+            }
+        }
+
+        const anchorLocal = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate())
         const data = []
-        for (let i = 13; i >= 0; i--) {
-            const date = new Date(anchorDate)
-            date.setDate(anchorDate.getDate() - i)
+        for (let i = totalDays - 1; i >= 0; i--) {
+            const date = new Date(anchorLocal)
+            date.setDate(anchorLocal.getDate() - i)
             const dateStr = getLocalDateString(date)
 
             const pagesReadToday = dayLogs[dateStr] ? dayLogs[dateStr].size : 0
@@ -128,7 +211,7 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
         }
 
         return data
-    }, [history, khatm?.completed_at])
+    }, [history, khatm?.completed_at, khatm?.started_at, range])
 
     // Dynamic reading forecast
     const forecast = useMemo(() => {
@@ -333,6 +416,8 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
         </div>
     )
 
+    const rangeHeadingLabel = range === '30d' ? '30 Days' : range === 'all' ? 'All Time' : '14 Days'
+
     return (
         <div className="w-full mt-10">
             <div className="mb-4 px-2 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
@@ -340,7 +425,9 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                     {khatm.status === 'completed' ? (
                         <>
                             <h3 className="text-sm font-bold text-emerald-600 dark:text-emerald-400 text-left">
-                                Final 14 Days Reading Activity
+                                {range === 'all'
+                                    ? 'Full Cycle Reading Activity'
+                                    : `Final ${rangeHeadingLabel} Reading Activity`}
                             </h3>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
                                 Completed {totalJuzCompleted} Juz during this cycle.
@@ -348,7 +435,7 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                         </>
                     ) : !forecast ? (
                         <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 text-left">
-                            Reading Consistency (Last 14 Days)
+                            Reading Consistency ({range === 'all' ? 'All Time' : `Last ${rangeHeadingLabel}`})
                         </h3>
                     ) : (
                         <div className="flex flex-col gap-3">
@@ -448,6 +535,58 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                 </div>
             </div>
 
+            {/* Streaks & Timeframe Controls */}
+            <div className="mb-3 px-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    {streaks.longestStreak > 0 && (
+                        <>
+                            {khatm.status !== 'completed' && (
+                                <span
+                                    className={`text-xs font-medium px-2.5 py-1 rounded-md flex items-center gap-1 ${
+                                        streaks.currentStreak > 0
+                                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+                                            : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                    }`}
+                                >
+                                    <span aria-hidden="true">🔥</span>
+                                    <span>
+                                        {streaks.currentStreak} Day{streaks.currentStreak !== 1 ? 's' : ''} Streak
+                                    </span>
+                                </span>
+                            )}
+                            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-md">
+                                Best Streak: {streaks.longestStreak} Day{streaks.longestStreak !== 1 ? 's' : ''}
+                            </span>
+                        </>
+                    )}
+                </div>
+
+                <div
+                    role="group"
+                    aria-label="Chart timeframe"
+                    className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200/70 dark:border-slate-700/60"
+                >
+                    {RANGE_OPTIONS.map((option) => {
+                        const isActive = range === option.id
+                        return (
+                            <button
+                                key={option.id}
+                                type="button"
+                                aria-pressed={isActive}
+                                onClick={() => setRange(option.id)}
+                                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                    isActive
+                                        ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                                }`}
+                            >
+                                {option.label}
+                            </button>
+                        )
+                    })}
+                </div>
+            </div>
+
             <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
@@ -465,18 +604,7 @@ export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
                         />
                         <Tooltip
                             cursor={{ fill: 'rgba(16, 185, 129, 0.1)' }}
-                            contentStyle={{
-                                borderRadius: '8px',
-                                border: 'none',
-                                boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
-                                backgroundColor: '#ffffff',
-                                color: '#0f172a'
-                            }}
-                            formatter={(value, name) => {
-                                if (name === 'pages') return [`${value} Pages`, 'Read']
-                                if (name === 'juzsCompleted' && value > 0) return [`${value} Juz`, 'Completed']
-                                return null
-                            }}
+                            content={<CustomTooltip />}
                         />
                         {/* Main Reading Bar */}
                         <Bar

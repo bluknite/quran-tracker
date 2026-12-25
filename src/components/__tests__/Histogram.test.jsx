@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { SettingsProvider } from '../../context/SettingsContext'
-import { Histogram } from '../Histogram'
+import { Histogram, CustomTooltip } from '../Histogram'
 
 const mockAuthState = {
     user: { id: 'user-1' },
@@ -163,5 +164,60 @@ describe('Histogram', () => {
         const lastBin = lastChartData[lastChartData.length - 1]
         expect(lastBin.pages).toBe(2)
         expect(lastBin.juzsCompleted).toBe(1)
+        expect(screen.getByText('Best Streak: 1 Day')).toBeInTheDocument()
+    })
+
+    it('switches chart range between 14D, 30D, and All and computes current & best streaks', async () => {
+        const user = userEvent.setup()
+        // System time is 2026-03-10T12:00:00Z
+        // Earlier 3-day streak: Feb 1, Feb 2, Feb 3 (longest = 3)
+        // Current 2-day streak (grace window ending yesterday): Mar 8, Mar 9 (current = 2)
+        fetchReadingHistoryMock.mockResolvedValue([
+            { page_number: 5, read_at: '2026-03-09T12:00:00.000Z' },
+            { page_number: 4, read_at: '2026-03-08T12:00:00.000Z' },
+            { page_number: 3, read_at: '2026-02-03T12:00:00.000Z' },
+            { page_number: 2, read_at: '2026-02-02T12:00:00.000Z' },
+            { page_number: 1, read_at: '2026-02-01T12:00:00.000Z' },
+        ])
+
+        renderHistogram({
+            id: 'khatm-streaks',
+            status: 'active',
+            created_at: '2026-02-01T08:00:00.000Z',
+            started_at: '2026-02-01T12:00:00.000Z',
+            completed_at: null,
+        })
+
+        await waitFor(() => {
+            expect(screen.getByTestId('bar-chart')).toHaveAttribute('data-bar-count', '14')
+        })
+
+        expect(screen.getByText('2 Days Streak')).toBeInTheDocument()
+        expect(screen.getByText('Best Streak: 3 Days')).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: '30D' }))
+        expect(screen.getByTestId('bar-chart')).toHaveAttribute('data-bar-count', '30')
+
+        // Feb 1 to Mar 10 inclusive (28 days in Feb 2026 + 10 days in Mar = 38 days)
+        await user.click(screen.getByRole('button', { name: 'All' }))
+        expect(screen.getByTestId('bar-chart')).toHaveAttribute('data-bar-count', '38')
+    })
+
+    it('renders dark-mode-aware CustomTooltip with pages and Juz completion details', () => {
+        const { container } = render(
+            <CustomTooltip
+                active={true}
+                label="Mar 10"
+                payload={[
+                    { dataKey: 'pages', value: 12 },
+                    { dataKey: 'juzsCompleted', value: 1 },
+                ]}
+            />
+        )
+
+        expect(screen.getByText('Mar 10')).toBeInTheDocument()
+        expect(screen.getByText('Read: 12 Pages')).toBeInTheDocument()
+        expect(screen.getByText('Completed: 1 Juz')).toBeInTheDocument()
+        expect(container.firstChild.className).toContain('dark:bg-slate-800')
     })
 })
