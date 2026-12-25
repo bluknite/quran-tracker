@@ -127,97 +127,116 @@ export const Home = () => {
     // Helper to render a Khatm card
     const renderKhatmCard = (khatm) => {
         const surahName = getKhatmName(khatm.khatm_number)
+        const isActive = khatm.status === 'active'
+        const readUrl = `/read?khatmId=${khatm.id}&surah=${khatm.surah_number}&ayah=${khatm.ayah_number}`
+
         return (
-            <Link
+            <div
                 key={khatm.id}
-                to={`/khatm/${khatm.id}`}
-                className="block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 transition-all hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/10 hover:-translate-y-1 relative overflow-hidden group"
+                className="flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 transition-all hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/10 hover:-translate-y-1 relative overflow-hidden group"
             >
                 {/* Visual Flair */}
-                <div className={`absolute top-0 left-0 w-1 h-full ${khatm.status === 'active' ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'}`}></div>
+                <div className={`absolute top-0 left-0 w-1 h-full ${isActive ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'}`}></div>
 
-                <div className="flex justify-between items-start mb-2">
-                    <h3 className="font-bold text-lg text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex items-center gap-1.5">
-                        <span className="text-sm font-normal text-slate-400 dark:text-slate-500">{khatm.khatm_number}</span>
-                        <span>{surahName}</span>
-                    </h3>
-                    {khatm.status === 'active' ? (
-                        <span className="text-xs px-2.5 py-1 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 rounded-md font-medium border border-emerald-200 dark:border-emerald-500/20">Active</span>
-                    ) : (
-                        <span className="text-xs px-2.5 py-1 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 rounded-md font-medium border border-slate-200 dark:border-slate-700">Completed</span>
+                <Link
+                    to={`/khatm/${khatm.id}`}
+                    className="block flex-1"
+                >
+                    <div className="flex justify-between items-start mb-2">
+                        <h3 className="font-bold text-lg text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex items-center gap-1.5">
+                            <span className="text-sm font-normal text-slate-400 dark:text-slate-500">{khatm.khatm_number}</span>
+                            <span>{surahName}</span>
+                        </h3>
+                        {isActive ? (
+                            <span className="text-xs px-2.5 py-1 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 rounded-md font-medium border border-emerald-200 dark:border-emerald-500/20">Active</span>
+                        ) : (
+                            <span className="text-xs px-2.5 py-1 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 rounded-md font-medium border border-slate-200 dark:border-slate-700">Completed</span>
+                        )}
+                    </div>
+
+                    {khatm.user_label && (
+                        <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-4 truncate">
+                            ({khatm.user_label})
+                        </p>
                     )}
-                </div>
+                    {!khatm.user_label && <div className="mb-4"></div>}
 
-                {khatm.user_label && (
-                    <p className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-4 truncate">
-                        ({khatm.user_label})
-                    </p>
+                    {isActive && (() => {
+                        const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
+                        const pagesRead = Math.max(0, currentPage - 1)
+                        const pageProgressPercent = Math.min(100, Math.round((pagesRead / 604) * 100))
+
+                        const ayahsRead = getCompletedAyahsCount(khatm.surah_number, khatm.ayah_number)
+                        const ayahProgressPercent = Math.min(100, Math.round((ayahsRead / 6236) * 100))
+
+                        return (
+                            <div className="mb-2 mt-2 space-y-3">
+                                <div>
+                                    <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+                                        <span>Page {pagesRead} / 604</span>
+                                        <span className="text-emerald-500">{pageProgressPercent}%</span>
+                                    </div>
+                                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                                        <div
+                                            className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
+                                            style={{ width: `${pageProgressPercent}%` }}
+                                        ></div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+                                        <span>Ayah {ayahsRead} / 6236</span>
+                                        <span className="text-amber-500">{ayahProgressPercent}%</span>
+                                    </div>
+                                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                                        <div
+                                            className="bg-amber-500 h-1.5 rounded-full transition-all duration-500"
+                                            style={{ width: `${ayahProgressPercent}%` }}
+                                        ></div>
+                                    </div>
+                                </div>
+                            </div>
+                        )
+                    })()}
+
+                    <div className="flex justify-between items-end mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50">
+                        {isActive ? (
+                            <>
+                                <div className="text-sm text-slate-600 dark:text-slate-300">
+                                    <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Current Progress</span>
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-semibold">Surah {khatm.surah_number}:{khatm.ayah_number}</span>
+                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">Juz {getJuzNumber(khatm.surah_number, khatm.ayah_number)}</span>
+                                    </div>
+                                </div>
+                                <div className="text-right">
+                                    <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Last Read</span>
+                                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                                        {new Date(khatm.last_read_at || khatm.created_at).toLocaleDateString()}
+                                    </span>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="w-full text-xs text-slate-400 flex justify-between">
+                                <span>Started: {new Date(khatm.started_at).toLocaleDateString()}</span>
+                                <span>Finished: {new Date(khatm.completed_at).toLocaleDateString()}</span>
+                            </div>
+                        )}
+                    </div>
+                </Link>
+
+                {isActive && (
+                    <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50">
+                        <Link
+                            to={readUrl}
+                            className="inline-flex w-full justify-center items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl text-white bg-emerald-500 hover:bg-emerald-600 shadow-sm shadow-emerald-500/20 transition-all hover:shadow-emerald-500/40"
+                        >
+                            <span>Resume Reading</span>
+                            <span aria-hidden="true">→</span>
+                        </Link>
+                    </div>
                 )}
-                {!khatm.user_label && <div className="mb-4"></div>}
-
-                {khatm.status === 'active' && (() => {
-                    const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
-                    const pagesRead = Math.max(0, currentPage - 1)
-                    const pageProgressPercent = Math.min(100, Math.round((pagesRead / 604) * 100))
-
-                    const ayahsRead = getCompletedAyahsCount(khatm.surah_number, khatm.ayah_number)
-                    const ayahProgressPercent = Math.min(100, Math.round((ayahsRead / 6236) * 100))
-
-                    return (
-                        <div className="mb-2 mt-2 space-y-3">
-                            <div>
-                                <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
-                                    <span>Page {pagesRead} / 604</span>
-                                    <span className="text-emerald-500">{pageProgressPercent}%</span>
-                                </div>
-                                <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                                    <div
-                                        className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
-                                        style={{ width: `${pageProgressPercent}%` }}
-                                    ></div>
-                                </div>
-                            </div>
-                            <div>
-                                <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
-                                    <span>Ayah {ayahsRead} / 6236</span>
-                                    <span className="text-amber-500">{ayahProgressPercent}%</span>
-                                </div>
-                                <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                                    <div
-                                        className="bg-amber-500 h-1.5 rounded-full transition-all duration-500"
-                                        style={{ width: `${ayahProgressPercent}%` }}
-                                    ></div>
-                                </div>
-                            </div>
-                        </div>
-                    )
-                })()}
-
-                <div className="flex justify-between items-end mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50">
-                    {khatm.status === 'active' ? (
-                        <>
-                            <div className="text-sm text-slate-600 dark:text-slate-300">
-                                <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Current Progress</span>
-                                <div className="flex items-center gap-2">
-                                    <span className="font-semibold">Surah {khatm.surah_number}:{khatm.ayah_number}</span>
-                                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">Juz {getJuzNumber(khatm.surah_number, khatm.ayah_number)}</span>
-                                </div>
-                            </div>
-                            <div className="text-right">
-                                <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Last Read</span>
-                                <span className="text-xs text-slate-500 dark:text-slate-400">
-                                    {new Date(khatm.last_read_at || khatm.created_at).toLocaleDateString()}
-                                </span>
-                            </div>
-                        </>
-                    ) : (
-                        <div className="w-full text-xs text-slate-400 flex justify-between">
-                            <span>Started: {new Date(khatm.started_at).toLocaleDateString()}</span>
-                            <span>Finished: {new Date(khatm.completed_at).toLocaleDateString()}</span>
-                        </div>
-                    )}
-                </div>
-            </Link>
+            </div>
         )
     }
 

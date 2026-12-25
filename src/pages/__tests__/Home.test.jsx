@@ -103,6 +103,44 @@ describe('Home dashboard', () => {
 
         expect(screen.getByText('Completed Khatms')).toBeInTheDocument()
         expect(screen.getByText('Al-Faatiha')).toBeInTheDocument()
+
+        // Active Khatm has a 1-click Resume Reading link; completed Khatm does not
+        const resumeLinks = screen.getAllByRole('link', { name: /resume reading/i })
+        expect(resumeLinks).toHaveLength(1)
+        expect(resumeLinks[0]).toHaveAttribute('href', '/read?khatmId=khatm-active&surah=2&ayah=142')
+
+        // Card body still links to Khatm progress details
+        expect(screen.getByRole('link', { name: /Al-Baqara/i })).toHaveAttribute('href', '/khatm/khatm-active')
+        expect(screen.getByRole('link', { name: /Al-Faatiha/i })).toHaveAttribute('href', '/khatm/khatm-done')
+    })
+
+    it('navigates straight to the reader when clicking Resume Reading on an active Khatm card', async () => {
+        const user = userEvent.setup()
+        mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+        fetchKhatmsMock.mockResolvedValue([
+            {
+                id: 'khatm-active',
+                khatm_number: 1,
+                user_label: null,
+                status: 'active',
+                surah_number: 3,
+                ayah_number: 10,
+                created_at: '2026-03-01T00:00:00.000Z',
+                started_at: '2026-03-01T00:00:00.000Z',
+                last_read_at: '2026-03-10T00:00:00.000Z',
+                completed_at: null,
+            },
+        ])
+
+        renderHome()
+
+        const resumeLink = await screen.findByRole('link', { name: /resume reading/i })
+        expect(resumeLink).toHaveAttribute('href', '/read?khatmId=khatm-active&surah=3&ayah=10')
+
+        await user.click(resumeLink)
+        await waitFor(() => {
+            expect(screen.getByText('Reader Destination')).toBeInTheDocument()
+        })
     })
 
     it('creates a new Khatm with a trimmed label and navigates to its progress page', async () => {
