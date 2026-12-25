@@ -5,7 +5,7 @@ import { useSettings } from '../context/SettingsContext'
 
 export const Navbar = () => {
     const { user, signInWithGoogle, signOut } = useAuth()
-    const { showDebug, setShowDebug } = useSettings()
+    const { showDebug, setShowDebug, readerTheme, setReaderTheme } = useSettings()
     const [isSettingsOpen, setIsSettingsOpen] = useState(false)
     const settingsRef = useRef(null)
     const location = useLocation()
@@ -71,8 +71,38 @@ export const Navbar = () => {
                                                 </button>
                                             </div>
 
-                                            <div className="p-4 flex flex-col gap-6">
-                                                <div className="flex items-center justify-between">
+                                            <div className="p-4 flex flex-col gap-5">
+                                                <div>
+                                                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Reader Appearance</p>
+                                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 mb-2.5">Choose a comfortable Mushaf backdrop.</p>
+                                                    <div
+                                                        role="group"
+                                                        aria-label="Reader appearance"
+                                                        className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900/70"
+                                                    >
+                                                        {[
+                                                            { id: 'paper', label: 'Paper' },
+                                                            { id: 'sepia', label: 'Sepia' },
+                                                            { id: 'night', label: 'Night' },
+                                                        ].map((option) => (
+                                                            <button
+                                                                key={option.id}
+                                                                type="button"
+                                                                aria-pressed={readerTheme === option.id}
+                                                                onClick={() => setReaderTheme(option.id)}
+                                                                className={`py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                                                                    readerTheme === option.id
+                                                                        ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                                                                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                                                                }`}
+                                                            >
+                                                                {option.label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-700/70">
                                                     <div className="pr-4">
                                                         <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Show Debug Forecasts</p>
                                                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Display alternative mathematical completion projections.</p>

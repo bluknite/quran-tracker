@@ -2,15 +2,41 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useSettings } from '../context/SettingsContext'
 import { useToast } from '../context/ToastContext'
 import { updateKhatmProgress, logPageRangeRead, finishKhatm, fetchReadingHistory, undoHighestReadPage } from '../lib/db'
 import { getPageNumber, getPageMapping, getSurahByNumber, getJuzNumber } from '../lib/quran'
 import { QuickJumpModal } from '../components/QuickJumpModal'
 
+const READER_THEMES = {
+    paper: {
+        label: 'Paper',
+        containerClass: 'bg-[#fffcdd]',
+        imageClass: '',
+    },
+    sepia: {
+        label: 'Sepia',
+        containerClass: 'bg-[#efe4c8]',
+        imageClass: 'mix-blend-multiply sepia-[.25] brightness-95 contrast-95',
+    },
+    night: {
+        label: 'Night',
+        containerClass: 'bg-[#14171d]',
+        imageClass: 'invert-[.91] hue-rotate-180 brightness-95 contrast-95',
+    },
+}
+
+const READER_THEME_OPTIONS = [
+    { id: 'paper', label: 'Paper' },
+    { id: 'sepia', label: 'Sepia' },
+    { id: 'night', label: 'Night' },
+]
+
 export const Reader = () => {
     const [searchParams] = useSearchParams()
     const navigate = useNavigate()
     const { user } = useAuth()
+    const { readerTheme, setReaderTheme } = useSettings()
     const { showToast } = useToast()
 
     const khatmId = searchParams.get('khatmId')
@@ -272,8 +298,13 @@ export const Reader = () => {
         return getJuzNumber(currentMapping.start.surah, currentMapping.start.ayah)
     }, [currentMapping])
 
+    const activeTheme = READER_THEMES[readerTheme] || READER_THEMES.paper
+
     return (
-        <div className="flex flex-col h-full w-full bg-[#fffcdd] dark:bg-[#fffcdd] overflow-hidden">
+        <div
+            data-reader-theme={readerTheme}
+            className={`flex flex-col h-full w-full overflow-hidden transition-colors duration-300 ${activeTheme.containerClass}`}
+        >
 
             {/* Center Display Header Portaled to Navbar (Surah Title & Info) */}
             {document.getElementById('navbar-center-portal') && createPortal(
@@ -314,25 +345,52 @@ export const Reader = () => {
                 document.getElementById('navbar-center-portal')
             )}
 
-            {/* Swipe Toggle Bar (Only visible on touch devices) */}
-            {isTouchDevice && (
-                <div className="w-full bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200/50 dark:border-slate-700/50 py-2 px-4 shadow-sm flex justify-center z-10 shrink-0">
-                    <div className="w-full max-w-5xl flex justify-between items-center px-4">
-                        <span className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium tracking-wide">
-                            Enable swipe to turn pages
-                        </span>
-                        <label className="relative inline-flex items-center cursor-pointer">
-                            <input
-                                type="checkbox"
-                                className="sr-only peer"
-                                checked={isSwipeEnabled}
-                                onChange={(e) => setIsSwipeEnabled(e.target.checked)}
-                            />
-                            <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-500 shadow-inner"></div>
-                        </label>
+            {/* Reader Toolbar (Appearance + Touch Swipe) */}
+            <div className="w-full bg-slate-50/90 dark:bg-slate-800/80 border-b border-slate-200/60 dark:border-slate-700/50 py-1.5 px-4 shadow-xs flex justify-center z-10 shrink-0">
+                <div className="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 px-1 sm:px-4">
+                    <div
+                        role="group"
+                        aria-label="Reader appearance"
+                        className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-slate-900/70 p-0.5"
+                    >
+                        {READER_THEME_OPTIONS.map((option) => {
+                            const isSelected = readerTheme === option.id
+                            return (
+                                <button
+                                    key={option.id}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    onClick={() => setReaderTheme(option.id)}
+                                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                        isSelected
+                                            ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                    }`}
+                                >
+                                    {option.label}
+                                </button>
+                            )
+                        })}
                     </div>
+
+                    {isTouchDevice && (
+                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                            <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                                Swipe
+                            </span>
+                            <span className="relative inline-flex items-center">
+                                <input
+                                    type="checkbox"
+                                    className="sr-only peer"
+                                    checked={isSwipeEnabled}
+                                    onChange={(e) => setIsSwipeEnabled(e.target.checked)}
+                                />
+                                <span className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-500 shadow-inner"></span>
+                            </span>
+                        </label>
+                    )}
                 </div>
-            )}
+            </div>
 
             {/* Reader Container (Scrollable Region) */}
             <div
@@ -344,7 +402,7 @@ export const Reader = () => {
                 <img
                     src={imageUrl}
                     alt={`Quran Page ${currentPage}`}
-                    className="max-h-full w-full max-w-5xl object-contain pt-4 pb-28"
+                    className={`max-h-full w-full max-w-5xl object-contain pt-4 pb-28 transition-[filter] duration-300 ${activeTheme.imageClass}`}
                     loading="lazy"
                 />
             </div>

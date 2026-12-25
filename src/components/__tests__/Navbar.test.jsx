@@ -57,6 +57,10 @@ describe('Navbar', () => {
         await user.click(toggleButton)
         expect(JSON.parse(localStorage.getItem('quran_tracker_show_debug'))).toBe(true)
 
+        // Switch reader appearance to Night and verify persistence
+        await user.click(screen.getByRole('button', { name: 'Night' }))
+        expect(localStorage.getItem('quran_tracker_reader_theme')).toBe('night')
+
         await user.click(screen.getByRole('button', { name: /sign out/i }))
         expect(mockAuthState.signOut).toHaveBeenCalledTimes(1)
     })

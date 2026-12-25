@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, Link, Outlet, useLocation } from 'react-router-dom'
 import { Reader } from '../Reader'
+import { SettingsProvider } from '../../context/SettingsContext'
 import pageMapping from '../../data/page-verse-mapping.json'
 
 const mockAuthState = {
@@ -60,7 +61,11 @@ function renderReader(initialUrl = '/read?khatmId=khatm-1&surah=2&ayah=142') {
         ],
         { initialEntries: [initialUrl] }
     )
-    return render(<RouterProvider router={router} />)
+    return render(
+        <SettingsProvider>
+            <RouterProvider router={router} />
+        </SettingsProvider>
+    )
 }
 
 describe('Reader page', () => {
@@ -332,5 +337,28 @@ describe('Reader page', () => {
         fireEvent.touchMove(scrollRegion, { targetTouches: [{ clientX: 50 }] })
         fireEvent.touchEnd(scrollRegion)
         expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
+    })
+
+    it('switches reader appearance between Paper, Sepia, and Night and persists selection', async () => {
+        const user = userEvent.setup()
+        const { container } = renderReader('/read?khatmId=khatm-1&surah=2&ayah=1')
+
+        const root = container.querySelector('[data-reader-theme]')
+        const pageImg = screen.getByRole('img', { name: 'Quran Page 2' })
+
+        expect(root).toHaveAttribute('data-reader-theme', 'paper')
+        expect(root.className).toContain('bg-[#fffcdd]')
+
+        await user.click(screen.getByRole('button', { name: 'Sepia' }))
+        expect(root).toHaveAttribute('data-reader-theme', 'sepia')
+        expect(root.className).toContain('bg-[#efe4c8]')
+        expect(pageImg.className).toContain('mix-blend-multiply')
+        expect(localStorage.getItem('quran_tracker_reader_theme')).toBe('sepia')
+
+        await user.click(screen.getByRole('button', { name: 'Night' }))
+        expect(root).toHaveAttribute('data-reader-theme', 'night')
+        expect(root.className).toContain('bg-[#14171d]')
+        expect(pageImg.className).toContain('invert-[.91]')
+        expect(localStorage.getItem('quran_tracker_reader_theme')).toBe('night')
     })
 })
