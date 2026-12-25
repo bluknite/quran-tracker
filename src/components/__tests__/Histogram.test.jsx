@@ -1,0 +1,167 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import { SettingsProvider } from '../../context/SettingsContext'
+import { Histogram } from '../Histogram'
+
+const mockAuthState = {
+    user: { id: 'user-1' },
+}
+
+const { fetchReadingHistoryMock } = vi.hoisted(() => ({
+    fetchReadingHistoryMock: vi.fn(),
+}))
+
+vi.mock('../../context/AuthContext', () => ({
+    useAuth: () => mockAuthState,
+}))
+
+vi.mock('../../lib/db', () => ({
+    fetchReadingHistory: fetchReadingHistoryMock,
+}))
+
+// Lightweight Recharts mock so jsdom tests can assert exact computed chart data without SVG layout noise
+let lastChartData = []
+vi.mock('recharts', () => ({
+    ResponsiveContainer: ({ children }) => <div data-testid="recharts-container">{children}</div>,
+    BarChart: ({ data, children }) => {
+        lastChartData = data
+        return <div data-testid="bar-chart" data-bar-count={data.length}>{children}</div>
+    },
+    Bar: ({ dataKey }) => <div data-testid={`bar-${dataKey}`} />,
+    XAxis: () => null,
+    YAxis: () => null,
+    Tooltip: () => null,
+}))
+
+function renderHistogram(khatm, refreshTrigger = 0) {
+    return render(
+        <SettingsProvider>
+            <Histogram khatm={khatm} refreshTrigger={refreshTrigger} />
+        </SettingsProvider>
+    )
+}
+
+describe('Histogram', () => {
+    beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        vi.setSystemTime(new Date('2026-03-10T12:00:00.000Z'))
+        mockAuthState.user = { id: 'user-1' }
+        fetchReadingHistoryMock.mockReset()
+        lastChartData = []
+    })
+
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    it('renders 14-day activity, Juz completion badges, and active pace forecast', async () => {
+        // Day 1 (Mar 8): pages 1..21 (crosses Juz 1 end page 21) -> 21 pages
+        // Day 2 (Mar 10): pages 22..26 -> 5 pages
+        // Elapsed: Mar 8..Mar 10 = 3 calendar days, 2 active logged days
+        const history = [
+            ...[26, 25, 24, 23, 22].map((p) => ({ page_number: p, read_at: '2026-03-10T10:00:00.000Z' })),
+            ...Array.from({ length: 21 }, (_, i) => ({
+                page_number: 21 - i,
+                read_at: '2026-03-08T10:00:00.000Z',
+            })),
+        ]
+        fetchReadingHistoryMock.mockResolvedValue(history)
+
+        renderHistogram({
+            id: 'khatm-1',
+            status: 'active',
+            created_at: '2026-03-08T08:00:00.000Z',
+            completed_at: null,
+        })
+
+        await waitFor(() => {
+            expect(screen.getByText(/Est\. Completion:/i)).toBeInTheDocument()
+        })
+
+        expect(screen.getByText(/Active for 3 Days \(2 logged\)/i)).toBeInTheDocument()
+        expect(screen.getByText('1 Juz Completed')).toBeInTheDocument()
+        expect(screen.getByText('26 Pages Logged')).toBeInTheDocument()
+        expect(screen.getByTestId('bar-chart')).toHaveAttribute('data-bar-count', '14')
+
+        // Average active pace = 26 / 2 = 13.0, Median active pace = (5 + 21) / 2 = 13.0
+        expect(screen.getByText(/13\.0 pages\/day/i)).toBeInTheDocument()
+
+        const totalChartPages = lastChartData.reduce((sum, d) => sum + d.pages, 0)
+        const totalChartJuzs = lastChartData.reduce((sum, d) => sum + d.juzsCompleted, 0)
+        expect(totalChartPages).toBe(26)
+        expect(totalChartJuzs).toBe(1)
+    })
+
+    it('filters out bulk-imported timestamps (>40 pages) from active pace estimates', async () => {
+        // 50 pages logged at a single exact timestamp -> filtered out as bulk import
+        const bulkHistory = Array.from({ length: 50 }, (_, i) => ({
+            page_number: 50 - i,
+            read_at: '2026-03-05T12:00:00.000Z',
+        }))
+        fetchReadingHistoryMock.mockResolvedValue(bulkHistory)
+
+        renderHistogram({
+            id: 'khatm-bulk',
+            status: 'active',
+            created_at: '2026-03-05T12:00:00.000Z',
+            completed_at: null,
+        })
+
+        await waitFor(() => {
+            expect(screen.getByText('50 Pages Logged')).toBeInTheDocument()
+        })
+
+        // Forecaster gracefully falls back when all logs were bulk-imported
+        expect(screen.getByText(/Reading Consistency \(Last 14 Days\)/i)).toBeInTheDocument()
+        expect(screen.queryByText(/Est\. Completion:/i)).not.toBeInTheDocument()
+    })
+
+    it('shows all 4 debug forecast models when Show Debug Forecasts is enabled', async () => {
+        localStorage.setItem('quran_tracker_show_debug', 'true')
+        fetchReadingHistoryMock.mockResolvedValue([
+            { page_number: 4, read_at: '2026-03-10T10:00:00.000Z' },
+            { page_number: 3, read_at: '2026-03-10T10:00:00.000Z' },
+            { page_number: 2, read_at: '2026-03-08T10:00:00.000Z' },
+            { page_number: 1, read_at: '2026-03-08T10:00:00.000Z' },
+        ])
+
+        renderHistogram({
+            id: 'khatm-debug',
+            status: 'active',
+            created_at: '2026-03-08T08:00:00.000Z',
+            completed_at: null,
+        })
+
+        await waitFor(() => {
+            expect(screen.getByText(/Avg\. Active Pace:/i)).toBeInTheDocument()
+        })
+        expect(screen.getByText(/Avg\. Pace \(All Days\):/i)).toBeInTheDocument()
+        expect(screen.getByText(/Median Active Pace:/i)).toBeInTheDocument()
+        expect(screen.getByText(/Median Pace \(All Days\):/i)).toBeInTheDocument()
+    })
+
+    it('renders completed Khatm summary anchored to completion date without active forecaster', async () => {
+        fetchReadingHistoryMock.mockResolvedValue([
+            { page_number: 604, read_at: '2026-01-20T12:00:00.000Z' },
+            { page_number: 603, read_at: '2026-01-20T12:00:00.000Z' },
+        ])
+
+        renderHistogram({
+            id: 'khatm-done',
+            status: 'completed',
+            created_at: '2026-01-01T12:00:00.000Z',
+            completed_at: '2026-01-20T12:00:00.000Z',
+        })
+
+        await waitFor(() => {
+            expect(screen.getByText('Final 14 Days Reading Activity')).toBeInTheDocument()
+        })
+        expect(screen.getByText(/Completed 1 Juz during this cycle\./i)).toBeInTheDocument()
+        expect(screen.queryByText(/Est\. Completion:/i)).not.toBeInTheDocument()
+
+        // Final bin in chart should correspond to completion day (Jan 20) with 2 pages & 1 Juz
+        const lastBin = lastChartData[lastChartData.length - 1]
+        expect(lastBin.pages).toBe(2)
+        expect(lastBin.juzsCompleted).toBe(1)
+    })
+})

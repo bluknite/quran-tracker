@@ -6,4 +6,9 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   base: '/quran-tracker/', // Set base for GitHub Pages
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.js'],
+    clearMocks: true,
+  },
 })

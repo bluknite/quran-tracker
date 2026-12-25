@@ -1,0 +1,129 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { Home } from '../Home'
+
+const mockAuthState = {
+    user: null,
+}
+
+const { fetchKhatmsMock, createKhatmMock } = vi.hoisted(() => ({
+    fetchKhatmsMock: vi.fn(),
+    createKhatmMock: vi.fn(),
+}))
+
+vi.mock('../../context/AuthContext', () => ({
+    useAuth: () => mockAuthState,
+}))
+
+vi.mock('../../lib/db', () => ({
+    fetchKhatms: fetchKhatmsMock,
+    createKhatm: createKhatmMock,
+}))
+
+function renderHome() {
+    return render(
+        <MemoryRouter initialEntries={['/']}>
+            <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/khatm/:id" element={<div>Khatm Detail Destination</div>} />
+                <Route path="/read" element={<div>Reader Destination</div>} />
+            </Routes>
+        </MemoryRouter>
+    )
+}
+
+describe('Home dashboard', () => {
+    beforeEach(() => {
+        mockAuthState.user = null
+        fetchKhatmsMock.mockReset()
+        createKhatmMock.mockReset()
+    })
+
+    it('renders unauthenticated landing view with anonymous read option', async () => {
+        renderHome()
+
+        await waitFor(() => {
+            expect(screen.getByText(/Welcome to/i)).toBeInTheDocument()
+        })
+
+        const readLink = screen.getByRole('link', { name: /just read anonymously/i })
+        expect(readLink).toHaveAttribute('href', '/read')
+        expect(fetchKhatmsMock).not.toHaveBeenCalled()
+    })
+
+    it('displays greeting, active Khatms with progress metrics, and completed Khatms', async () => {
+        mockAuthState.user = {
+            id: 'user-1',
+            email: 'aisha@example.com',
+            user_metadata: { full_name: 'Aisha Khan' },
+        }
+
+        fetchKhatmsMock.mockResolvedValue([
+            {
+                id: 'khatm-active',
+                khatm_number: 2, // Al-Baqara
+                user_label: 'Ramadan 2026',
+                status: 'active',
+                surah_number: 2,
+                ayah_number: 142, // Page 22 -> 21 pages read (3%), Juz 2, 7 + 141 = 148 ayahs read (2%)
+                created_at: '2026-03-01T00:00:00.000Z',
+                started_at: '2026-03-01T00:00:00.000Z',
+                last_read_at: '2026-03-10T00:00:00.000Z',
+                completed_at: null,
+            },
+            {
+                id: 'khatm-done',
+                khatm_number: 1, // Al-Faatiha
+                user_label: null,
+                status: 'completed',
+                surah_number: 1,
+                ayah_number: 1,
+                created_at: '2026-01-01T00:00:00.000Z',
+                started_at: '2026-01-02T00:00:00.000Z',
+                last_read_at: '2026-01-30T00:00:00.000Z',
+                completed_at: '2026-01-30T00:00:00.000Z',
+            },
+        ])
+
+        renderHome()
+
+        await waitFor(() => {
+            expect(screen.getByText('Aisha Khan')).toBeInTheDocument()
+        })
+
+        expect(screen.getByText('Active Khatms')).toBeInTheDocument()
+        expect(screen.getByText('Al-Baqara')).toBeInTheDocument()
+        expect(screen.getByText('(Ramadan 2026)')).toBeInTheDocument()
+        expect(screen.getByText('Page 21 / 604')).toBeInTheDocument()
+        expect(screen.getByText('Ayah 148 / 6236')).toBeInTheDocument()
+        expect(screen.getByText('Surah 2:142')).toBeInTheDocument()
+        expect(screen.getByText('Juz 2')).toBeInTheDocument()
+
+        expect(screen.getByText('Completed Khatms')).toBeInTheDocument()
+        expect(screen.getByText('Al-Faatiha')).toBeInTheDocument()
+    })
+
+    it('creates a new Khatm with a trimmed label and navigates to its progress page', async () => {
+        const user = userEvent.setup()
+        mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+        fetchKhatmsMock.mockResolvedValue([])
+        createKhatmMock.mockResolvedValue({ id: 'new-khatm-99' })
+
+        renderHome()
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: /start new khatm/i })).toBeInTheDocument()
+        })
+
+        await user.click(screen.getByRole('button', { name: /start new khatm/i }))
+        await user.type(screen.getByPlaceholderText(/optional label/i), '  Daily Recitation  ')
+        await user.click(screen.getByRole('button', { name: /start reading/i }))
+
+        expect(createKhatmMock).toHaveBeenCalledWith('user-1', 'Daily Recitation')
+        await waitFor(() => {
+            expect(screen.getByText('Khatm Detail Destination')).toBeInTheDocument()
+        })
+    })
+})
