@@ -1,10 +1,16 @@
+import { lazy } from 'react'
 import { createHashRouter, RouterProvider } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { SettingsProvider } from './context/SettingsContext'
 import { Layout } from './components/Layout'
 import { Home } from './pages/Home'
-import { Reader } from './pages/Reader'
-import { KhatmProgress } from './pages/KhatmProgress'
+
+const KhatmProgress = lazy(() =>
+  import('./pages/KhatmProgress').then((module) => ({ default: module.KhatmProgress }))
+)
+const Reader = lazy(() =>
+  import('./pages/Reader').then((module) => ({ default: module.Reader }))
+)
 
 const router = createHashRouter([
   {

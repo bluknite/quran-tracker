@@ -1,8 +1,7 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, lazy, Suspense } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { getKhatm, updateKhatmLabel, logManualPageRangeRead, updateKhatmProgress, fetchReadingHistory } from '../lib/db'
-import { Histogram } from '../components/Histogram'
 import {
     getKhatmName,
     getJuzNumber,
@@ -11,6 +10,10 @@ import {
     getJuzPageBounds,
     getSurahByNumber,
 } from '../lib/quran'
+
+const Histogram = lazy(() =>
+    import('../components/Histogram').then((module) => ({ default: module.Histogram }))
+)
 
 export const KhatmProgress = () => {
     const { id } = useParams()
@@ -347,7 +350,15 @@ export const KhatmProgress = () => {
             <div className="w-full">
                 {/* Dynamically scope the histogram payload directly to this Khatm ID! */}
                 {/* Notice we pass the khatm param so History fetches scoped data */}
-                <Histogram khatm={khatm} refreshTrigger={historyRefreshTrigger} />
+                <Suspense
+                    fallback={
+                        <div className="w-full flex justify-center py-8">
+                            <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-emerald-500"></div>
+                        </div>
+                    }
+                >
+                    <Histogram khatm={khatm} refreshTrigger={historyRefreshTrigger} />
+                </Suspense>
             </div>
 
         </div>
