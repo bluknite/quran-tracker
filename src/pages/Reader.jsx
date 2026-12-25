@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useToast } from '../context/ToastContext'
 import { updateKhatmProgress, logPageRangeRead, finishKhatm, fetchReadingHistory, undoHighestReadPage } from '../lib/db'
 import { getPageNumber, getPageMapping, getSurahByNumber, getJuzNumber } from '../lib/quran'
 import { QuickJumpModal } from '../components/QuickJumpModal'
@@ -10,6 +11,7 @@ export const Reader = () => {
     const [searchParams] = useSearchParams()
     const navigate = useNavigate()
     const { user } = useAuth()
+    const { showToast } = useToast()
 
     const khatmId = searchParams.get('khatmId')
     const initialSurah = parseInt(searchParams.get('surah')) || 1
@@ -154,8 +156,10 @@ export const Reader = () => {
         // Log all pages historically read since the last save point.
         // We exclude the current page because they are technically still reading it.
         // We only log if they moved forward (backwards means already read).
+        let savedCount = 0
         if (currentPage > lastSavedPageRef.current) {
             const endPage = currentPage - 1
+            savedCount = endPage - lastSavedPageRef.current + 1
             await logPageRangeRead(user.id, khatmId, lastSavedPageRef.current, endPage)
             setHighestPageRead(prev => Math.max(prev || 0, endPage))
         }
@@ -164,6 +168,10 @@ export const Reader = () => {
         // Now, this current unread page becomes the start of the next range!
         lastSavedPageRef.current = currentPage
         setLastSavedPage(currentPage)
+
+        if (savedCount > 0) {
+            showToast(`Saved ${savedCount} ${savedCount === 1 ? 'page' : 'pages'}`)
+        }
     }
 
     const saveProgress = async () => {
@@ -209,11 +217,14 @@ export const Reader = () => {
             lastSavedPageRef.current = 604
             setLastSavedPage(604)
 
+            showToast('Khatm completed!')
+
             // Send the user to the Dashboard to see their updated histogram
             navigate(`/khatm/${khatmId}`)
         } catch (err) {
             isFinishingRef.current = false
             setIsSaving(false)
+            showToast('Failed to complete Khatm', 'error')
             throw err
         }
     }
@@ -237,6 +248,9 @@ export const Reader = () => {
             const nextSavedPage = newHighest ? newHighest + 1 : 1
             lastSavedPageRef.current = nextSavedPage
             setLastSavedPage(nextSavedPage)
+            showToast('Undid last read page')
+        } else {
+            showToast('Failed to undo read page', 'error')
         }
 
         setIsUndoing(false)

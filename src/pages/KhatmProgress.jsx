@@ -1,7 +1,15 @@
 import { useEffect, useState, useMemo, lazy, Suspense } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { getKhatm, updateKhatmLabel, logManualPageRangeRead, updateKhatmProgress, fetchReadingHistory } from '../lib/db'
+import { useToast } from '../context/ToastContext'
+import {
+    getKhatm,
+    updateKhatmLabel,
+    logManualPageRangeRead,
+    updateKhatmProgress,
+    fetchReadingHistory,
+    deleteReadingHistoryEntries,
+} from '../lib/db'
 import {
     getKhatmName,
     getJuzNumber,
@@ -15,9 +23,54 @@ const Histogram = lazy(() =>
     import('../components/Histogram').then((module) => ({ default: module.Histogram }))
 )
 
+const formatPageRanges = (pages) => {
+    const sorted = [...new Set(pages)].sort((a, b) => a - b)
+    if (sorted.length === 0) return ''
+    const ranges = []
+    let rangeStart = sorted[0]
+    let prev = sorted[0]
+
+    for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i] === prev + 1) {
+            prev = sorted[i]
+        } else {
+            ranges.push(rangeStart === prev ? `${rangeStart}` : `${rangeStart}–${prev}`)
+            rangeStart = sorted[i]
+            prev = sorted[i]
+        }
+    }
+    ranges.push(rangeStart === prev ? `${rangeStart}` : `${rangeStart}–${prev}`)
+    const prefix = sorted.length === 1 ? 'Page' : 'Pages'
+    return `${prefix} ${ranges.join(', ')}`
+}
+
+const groupHistoryIntoSessions = (entries) => {
+    const sessionMap = new Map()
+    entries.forEach((entry) => {
+        const key = entry.read_at
+        if (!sessionMap.has(key)) {
+            sessionMap.set(key, { readAt: entry.read_at, pages: [] })
+        }
+        sessionMap.get(key).pages.push(entry.page_number)
+    })
+
+    return Array.from(sessionMap.values())
+        .map((session) => {
+            const uniquePages = [...new Set(session.pages)].sort((a, b) => a - b)
+            return {
+                id: session.readAt,
+                readAt: session.readAt,
+                pages: uniquePages,
+                label: formatPageRanges(uniquePages),
+            }
+        })
+        .sort((a, b) => new Date(b.readAt) - new Date(a.readAt))
+}
+
 export const KhatmProgress = () => {
     const { id } = useParams()
     const { user } = useAuth()
+    const { showToast } = useToast()
     const navigate = useNavigate()
 
     const [khatm, setKhatm] = useState(null)
@@ -33,6 +86,12 @@ export const KhatmProgress = () => {
     const [manualDate, setManualDate] = useState(() => new Date().toISOString().split('T')[0])
     const [manualLogLoading, setManualLogLoading] = useState(false)
     const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0)
+
+    // Recent Activity Log State
+    const [showRecentActivity, setShowRecentActivity] = useState(false)
+    const [activityHistory, setActivityHistory] = useState([])
+    const [activityLoading, setActivityLoading] = useState(false)
+    const [deletingSessionId, setDeletingSessionId] = useState(null)
 
     useEffect(() => {
         const loadKhatm = async () => {
@@ -51,6 +110,27 @@ export const KhatmProgress = () => {
         loadKhatm()
     }, [user, id, navigate])
 
+    useEffect(() => {
+        if (!showRecentActivity || !khatm?.id) return
+
+        let isMounted = true
+        const loadActivity = async () => {
+            setActivityLoading(true)
+            const data = await fetchReadingHistory(khatm.id)
+            if (isMounted) {
+                setActivityHistory(data)
+                setActivityLoading(false)
+            }
+        }
+        loadActivity()
+        return () => { isMounted = false }
+    }, [showRecentActivity, khatm?.id, historyRefreshTrigger])
+
+    const activitySessions = useMemo(
+        () => groupHistoryIntoSessions(activityHistory),
+        [activityHistory]
+    )
+
     const handleSaveLabel = async () => {
         setSavingLabel(true)
         try {
@@ -58,8 +138,10 @@ export const KhatmProgress = () => {
             await updateKhatmLabel(khatm.id, trimmedLabel)
             setKhatm({ ...khatm, user_label: trimmedLabel })
             setIsEditingLabel(false)
+            showToast(trimmedLabel ? 'Label updated' : 'Label cleared')
         } catch (error) {
             console.error(error)
+            showToast('Failed to update label', 'error')
         } finally {
             setSavingLabel(false)
         }
@@ -69,14 +151,17 @@ export const KhatmProgress = () => {
         e.preventDefault()
         setManualLogLoading(true)
         try {
-            const start = parseInt(manualStart)
-            const end = parseInt(manualEnd)
+            const start = parseInt(manualStart, 10)
+            const end = parseInt(manualEnd, 10)
             if (start > 0 && end > 0 && start <= 604 && end <= 604) {
+                const minPage = Math.min(start, end)
+                const maxPage = Math.max(start, end)
+
                 // Parse date into full ISO format for Supabase
                 const [year, month, day] = manualDate.split('-')
                 const isoDate = new Date(year, month - 1, day, 12, 0, 0).toISOString()
 
-                await logManualPageRangeRead(user.id, khatm.id, start, end, isoDate)
+                await logManualPageRangeRead(user.id, khatm.id, minPage, maxPage, isoDate)
 
                 // Fetch the updated history timeline to find the furthest page they have read
                 const historyData = await fetchReadingHistory(khatm.id)
@@ -102,11 +187,41 @@ export const KhatmProgress = () => {
                 // Keep accordion open but reset inputs for rapid entry
                 setManualStart('')
                 setManualEnd('')
+                showToast(
+                    minPage === maxPage
+                        ? `Logged page ${minPage}`
+                        : `Logged pages ${minPage}–${maxPage}`
+                )
+            } else {
+                showToast('Enter valid page numbers between 1 and 604', 'error')
             }
         } catch (err) {
             console.error("Failed to log manually", err)
+            showToast('Failed to save reading entry', 'error')
         } finally {
             setManualLogLoading(false)
+        }
+    }
+
+    const handleDeleteSession = async (session) => {
+        if (!khatm?.id || deletingSessionId) return
+        setDeletingSessionId(session.id)
+        try {
+            const updatedBookmark = await deleteReadingHistoryEntries(khatm.id, session.pages)
+            setKhatm((prev) => ({
+                ...prev,
+                surah_number: updatedBookmark.surah_number,
+                ayah_number: updatedBookmark.ayah_number,
+            }))
+            setHistoryRefreshTrigger((prev) => prev + 1)
+            showToast(
+                `Removed ${session.pages.length} logged ${session.pages.length === 1 ? 'page' : 'pages'}`
+            )
+        } catch (err) {
+            console.error('Failed to delete reading session', err)
+            showToast('Failed to remove reading entry', 'error')
+        } finally {
+            setDeletingSessionId(null)
         }
     }
 
@@ -188,8 +303,9 @@ export const KhatmProgress = () => {
                         </p>
                         <button
                             onClick={() => setIsEditingLabel(true)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100 rounded-lg translate-y-[2px]"
+                            className="p-1.5 text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity focus:opacity-100 rounded-lg translate-y-[2px]"
                             title="Edit label"
+                            aria-label="Edit label"
                         >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                         </button>
@@ -359,6 +475,80 @@ export const KhatmProgress = () => {
                 >
                     <Histogram khatm={khatm} refreshTrigger={historyRefreshTrigger} />
                 </Suspense>
+            </div>
+
+            {/* Collapsible Recent Activity Log */}
+            <div className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden">
+                <button
+                    type="button"
+                    onClick={() => setShowRecentActivity((prev) => !prev)}
+                    aria-expanded={showRecentActivity}
+                    className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                >
+                    <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                        Recent Activity
+                    </span>
+                    <svg
+                        className={`w-4 h-4 text-slate-400 transition-transform ${showRecentActivity ? 'rotate-180' : ''}`}
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                    >
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                </button>
+
+                {showRecentActivity && (
+                    <div className="border-t border-slate-100 dark:border-slate-800 px-5 py-3">
+                        {activityLoading ? (
+                            <div className="flex justify-center py-6">
+                                <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-emerald-500"></div>
+                            </div>
+                        ) : activitySessions.length === 0 ? (
+                            <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-4">
+                                No reading sessions logged yet.
+                            </p>
+                        ) : (
+                            <ul className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-72 overflow-y-auto custom-scrollbar">
+                                {activitySessions.map((session) => {
+                                    const isDeleting = deletingSessionId === session.id
+                                    return (
+                                        <li
+                                            key={session.id}
+                                            className="py-3 flex items-center justify-between gap-3 text-left"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                                                    {session.label}
+                                                </p>
+                                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                                    {new Date(session.readAt).toLocaleDateString('en-US', {
+                                                        month: 'short',
+                                                        day: 'numeric',
+                                                        year: 'numeric',
+                                                    })}{' '}
+                                                    · {session.pages.length}{' '}
+                                                    {session.pages.length === 1 ? 'page' : 'pages'}
+                                                </p>
+                                            </div>
+                                            {!isCompleted && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteSession(session)}
+                                                    disabled={Boolean(deletingSessionId)}
+                                                    aria-label={`Remove ${session.label}`}
+                                                    className="px-2.5 py-1 text-xs font-medium rounded-lg text-red-600 dark:text-red-400 bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 transition-colors shrink-0 disabled:opacity-40"
+                                                >
+                                                    {isDeleting ? 'Removing...' : 'Remove'}
+                                                </button>
+                                            )}
+                                        </li>
+                                    )
+                                })}
+                            </ul>
+                        )}
+                    </div>
+                )}
             </div>
 
         </div>

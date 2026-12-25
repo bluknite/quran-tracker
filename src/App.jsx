@@ -2,6 +2,7 @@ import { lazy } from 'react'
 import { createHashRouter, RouterProvider } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { SettingsProvider } from './context/SettingsContext'
+import { ToastProvider } from './context/ToastContext'
 import { Layout } from './components/Layout'
 import { Home } from './pages/Home'
 
@@ -28,7 +29,9 @@ function App() {
   return (
     <AuthProvider>
       <SettingsProvider>
-        <RouterProvider router={router} />
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
       </SettingsProvider>
     </AuthProvider>
   )

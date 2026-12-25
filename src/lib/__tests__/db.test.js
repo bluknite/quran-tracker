@@ -22,6 +22,7 @@ import {
     logPageRangeRead,
     logManualPageRangeRead,
     finishKhatm,
+    deleteReadingHistoryEntries,
 } from '../db'
 import pageMapping from '../../data/page-verse-mapping.json'
 
@@ -36,6 +37,7 @@ function createQueryBuilder(result) {
         delete: vi.fn(() => builder),
         upsert: vi.fn(() => builder),
         eq: vi.fn(() => builder),
+        in: vi.fn(() => builder),
         order: vi.fn(() => builder),
         limit: vi.fn(() => builder),
         single: vi.fn(() => Promise.resolve(result)),
@@ -324,6 +326,44 @@ describe('db service', () => {
             expect(updateArg.status).toBe('completed')
             expect(Number.isNaN(Date.parse(updateArg.completed_at))).toBe(false)
             expect(builder.eq).toHaveBeenCalledWith('id', 'khatm-1')
+        })
+    })
+
+    describe('deleteReadingHistoryEntries', () => {
+        it('deletes specified pages and re-syncs bookmark to next unread page', async () => {
+            const deleteBuilder = createQueryBuilder({ error: null })
+            const highestBuilder = createQueryBuilder({ data: [{ page_number: 21 }], error: null })
+            const updateBuilder = createQueryBuilder({ error: null })
+
+            fromMock
+                .mockReturnValueOnce(deleteBuilder)
+                .mockReturnValueOnce(highestBuilder)
+                .mockReturnValueOnce(updateBuilder)
+
+            const bookmark = await deleteReadingHistoryEntries('khatm-1', [22, 23, 24])
+
+            expect(deleteBuilder.delete).toHaveBeenCalled()
+            expect(deleteBuilder.eq).toHaveBeenCalledWith('khatm_id', 'khatm-1')
+            expect(deleteBuilder.in).toHaveBeenCalledWith('page_number', [22, 23, 24])
+            expect(bookmark).toEqual({
+                surah_number: pageMapping['22'].start.surah,
+                ayah_number: pageMapping['22'].start.ayah,
+            })
+            expect(updateBuilder.update).toHaveBeenCalledWith(bookmark)
+        })
+
+        it('resets bookmark to 1:1 when all logged pages are deleted', async () => {
+            const deleteBuilder = createQueryBuilder({ error: null })
+            const highestBuilder = createQueryBuilder({ data: [], error: null })
+            const updateBuilder = createQueryBuilder({ error: null })
+
+            fromMock
+                .mockReturnValueOnce(deleteBuilder)
+                .mockReturnValueOnce(highestBuilder)
+                .mockReturnValueOnce(updateBuilder)
+
+            const bookmark = await deleteReadingHistoryEntries('khatm-1', [1, 2])
+            expect(bookmark).toEqual({ surah_number: 1, ayah_number: 1 })
         })
     })
 })

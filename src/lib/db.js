@@ -367,3 +367,63 @@ export const finishKhatm = async (khatmId) => {
         console.error('Error finishing khatm:', error.message)
     }
 }
+
+/**
+ * Deletes specific page entries from a Khatm's reading history and re-syncs
+ * the Khatm bookmark to the page immediately following the new highest read page.
+ * @param {string} khatmId - The unique identifier of the Khatm
+ * @param {number[]} pageNumbers - Page numbers to remove from reading_history
+ * @returns {Promise<{ surah_number: number, ayah_number: number }>} Updated bookmark position
+ */
+export const deleteReadingHistoryEntries = async (khatmId, pageNumbers) => {
+    if (!khatmId || !pageNumbers || pageNumbers.length === 0) {
+        throw new Error('Missing khatmId or pageNumbers')
+    }
+
+    const { error: deleteErr } = await supabase
+        .from('reading_history')
+        .delete()
+        .eq('khatm_id', khatmId)
+        .in('page_number', pageNumbers)
+
+    if (deleteErr) {
+        console.error('Error deleting reading history entries:', deleteErr.message)
+        throw deleteErr
+    }
+
+    const { data: newHighestRead, error: fetchErr } = await supabase
+        .from('reading_history')
+        .select('page_number')
+        .eq('khatm_id', khatmId)
+        .order('page_number', { ascending: false })
+        .limit(1)
+
+    if (fetchErr) {
+        console.error('Error fetching new highest page after delete:', fetchErr.message)
+        throw fetchErr
+    }
+
+    let nextBookmarkPage = 1
+    if (newHighestRead && newHighestRead.length > 0) {
+        nextBookmarkPage = Math.min(604, newHighestRead[0].page_number + 1)
+    }
+
+    const nextStart = getPageMapping(nextBookmarkPage).start
+    const { error: updateErr } = await supabase
+        .from('khatms')
+        .update({
+            surah_number: nextStart.surah,
+            ayah_number: nextStart.ayah,
+        })
+        .eq('id', khatmId)
+
+    if (updateErr) {
+        console.error('Error syncing khatm bookmark after delete:', updateErr.message)
+        throw updateErr
+    }
+
+    return {
+        surah_number: nextStart.surah,
+        ayah_number: nextStart.ayah,
+    }
+}

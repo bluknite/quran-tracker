@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { KhatmProgress } from '../KhatmProgress'
+import { ToastProvider } from '../../context/ToastContext'
 import pageMapping from '../../data/page-verse-mapping.json'
 
 const mockAuthState = {
@@ -15,12 +16,14 @@ const {
     logManualPageRangeReadMock,
     updateKhatmProgressMock,
     fetchReadingHistoryMock,
+    deleteReadingHistoryEntriesMock,
 } = vi.hoisted(() => ({
     getKhatmMock: vi.fn(),
     updateKhatmLabelMock: vi.fn(),
     logManualPageRangeReadMock: vi.fn(),
     updateKhatmProgressMock: vi.fn(),
     fetchReadingHistoryMock: vi.fn(),
+    deleteReadingHistoryEntriesMock: vi.fn(),
 }))
 
 vi.mock('../../context/AuthContext', () => ({
@@ -33,6 +36,7 @@ vi.mock('../../lib/db', () => ({
     logManualPageRangeRead: logManualPageRangeReadMock,
     updateKhatmProgress: updateKhatmProgressMock,
     fetchReadingHistory: fetchReadingHistoryMock,
+    deleteReadingHistoryEntries: deleteReadingHistoryEntriesMock,
 }))
 
 vi.mock('../../components/Histogram', () => ({
@@ -47,13 +51,15 @@ vi.mock('../../components/Histogram', () => ({
 
 function renderKhatmProgress(khatmId = 'khatm-1') {
     return render(
-        <MemoryRouter initialEntries={[`/khatm/${khatmId}`]}>
-            <Routes>
-                <Route path="/" element={<div>Dashboard Home</div>} />
-                <Route path="/khatm/:id" element={<KhatmProgress />} />
-                <Route path="/read" element={<div>Reader Page</div>} />
-            </Routes>
-        </MemoryRouter>
+        <ToastProvider>
+            <MemoryRouter initialEntries={[`/khatm/${khatmId}`]}>
+                <Routes>
+                    <Route path="/" element={<div>Dashboard Home</div>} />
+                    <Route path="/khatm/:id" element={<KhatmProgress />} />
+                    <Route path="/read" element={<div>Reader Page</div>} />
+                </Routes>
+            </MemoryRouter>
+        </ToastProvider>
     )
 }
 
@@ -65,6 +71,7 @@ describe('KhatmProgress page', () => {
         logManualPageRangeReadMock.mockReset()
         updateKhatmProgressMock.mockReset()
         fetchReadingHistoryMock.mockReset()
+        deleteReadingHistoryEntriesMock.mockReset()
     })
 
     it('redirects to dashboard when khatm belongs to another user or does not exist', async () => {
@@ -204,5 +211,58 @@ describe('KhatmProgress page', () => {
         expect(screen.getByText('Completed in 10 days')).toBeInTheDocument()
         expect(screen.queryByRole('link', { name: /continue reading/i })).not.toBeInTheDocument()
         expect(screen.queryByRole('button', { name: /log previous reading/i })).not.toBeInTheDocument()
+    })
+
+    it('shows toast feedback on label update and supports viewing & deleting Recent Activity sessions', async () => {
+        const user = userEvent.setup()
+        getKhatmMock.mockResolvedValue({
+            id: 'khatm-1',
+            user_id: 'user-1',
+            khatm_number: 1,
+            user_label: 'Evening',
+            status: 'active',
+            surah_number: 2,
+            ayah_number: 142,
+            started_at: '2026-03-01T12:00:00.000Z',
+            created_at: '2026-03-01T12:00:00.000Z',
+            completed_at: null,
+        })
+        updateKhatmLabelMock.mockResolvedValue()
+        fetchReadingHistoryMock
+            .mockResolvedValueOnce([
+                { page_number: 21, read_at: '2026-03-05T12:00:00.000Z' },
+                { page_number: 20, read_at: '2026-03-05T12:00:00.000Z' },
+                { page_number: 1, read_at: '2026-03-01T12:00:00.000Z' },
+            ])
+            .mockResolvedValueOnce([
+                { page_number: 1, read_at: '2026-03-01T12:00:00.000Z' },
+            ])
+        deleteReadingHistoryEntriesMock.mockResolvedValue({ surah_number: 2, ayah_number: 1 })
+
+        renderKhatmProgress('khatm-1')
+
+        const editButton = await screen.findByRole('button', { name: /edit label/i })
+        expect(editButton.className).toContain('opacity-70')
+
+        await user.click(editButton)
+        await user.type(screen.getByPlaceholderText('Add a label...'), ' Read{Enter}')
+        expect(await screen.findByRole('status')).toHaveTextContent('Label updated')
+
+        // Open collapsible Recent Activity panel
+        await user.click(screen.getByRole('button', { name: /recent activity/i }))
+
+        expect(await screen.findByText('Pages 20–21')).toBeInTheDocument()
+        expect(screen.getByText('Page 1')).toBeInTheDocument()
+
+        // Delete the 2-page session
+        await user.click(screen.getByRole('button', { name: /remove pages 20–21/i }))
+
+        await waitFor(() => {
+            expect(deleteReadingHistoryEntriesMock).toHaveBeenCalledWith('khatm-1', [20, 21])
+        })
+        expect(await screen.findByText('Removed 2 logged pages')).toBeInTheDocument()
+        await waitFor(() => {
+            expect(screen.queryByText('Pages 20–21')).not.toBeInTheDocument()
+        })
     })
 })
