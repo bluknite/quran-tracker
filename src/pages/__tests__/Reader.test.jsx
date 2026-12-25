@@ -266,7 +266,7 @@ describe('Reader page', () => {
         })
     })
 
-    it('completes Khatm on page 604 without triggering unsaved leave guard and navigates to Khatm page', async () => {
+    it('prompts for confirmation before completing Khatm on page 604, supports Cancel, and completes cleanly on Confirm', async () => {
         const user = userEvent.setup()
         renderReader('/read?khatmId=khatm-1&surah=109&ayah=1') // Page 603
 
@@ -275,6 +275,22 @@ describe('Reader page', () => {
 
         const finishButton = screen.getByRole('button', { name: /finish khatm/i })
         await user.click(finishButton)
+
+        // Confirmation dialog appears showing final pages summary
+        const dialog = screen.getByRole('dialog')
+        expect(dialog).toHaveTextContent(/Complete This Khatm\?/i)
+        expect(dialog).toHaveTextContent(/pages 603–604 \(2 pages\)/i)
+        expect(finishKhatmMock).not.toHaveBeenCalled()
+
+        // Cancel dismisses without completing
+        await user.click(screen.getByRole('button', { name: 'Cancel' }))
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(finishKhatmMock).not.toHaveBeenCalled()
+        expect(logPageRangeReadMock).not.toHaveBeenCalled()
+
+        // Re-open and confirm completion
+        await user.click(finishButton)
+        await user.click(screen.getByRole('button', { name: /yes, complete khatm/i }))
 
         await waitFor(() => {
             expect(finishKhatmMock).toHaveBeenCalledWith('khatm-1')

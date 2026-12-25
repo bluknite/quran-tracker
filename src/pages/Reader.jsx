@@ -48,6 +48,7 @@ export const Reader = () => {
     const [isSaving, setIsSaving] = useState(false)
     const [isUndoing, setIsUndoing] = useState(false)
     const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false)
+    const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false)
     const [highestPageRead, setHighestPageRead] = useState(null)
     const lastSavedPageRef = useRef(currentPage)
     const isFinishingRef = useRef(false)
@@ -175,9 +176,15 @@ export const Reader = () => {
         return () => setIsFocusMode(false)
     }, [setIsFocusMode])
 
-    // Desktop RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev, Escape = Exit Focus Mode)
+    // Desktop RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev, Escape = Close modal / Exit Focus Mode)
     useEffect(() => {
         const handleKeyDown = (e) => {
+            if (isFinishConfirmOpen) {
+                if (e.key === 'Escape' && !isSaving) {
+                    setIsFinishConfirmOpen(false)
+                }
+                return
+            }
             if (isQuickJumpOpen || blocker.state === 'blocked') return
             if (e.metaKey || e.ctrlKey || e.altKey) return
 
@@ -205,7 +212,7 @@ export const Reader = () => {
 
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [goToNextPage, goToPrevPage, isQuickJumpOpen, blocker.state, isFocusMode, setIsFocusMode])
+    }, [goToNextPage, goToPrevPage, isQuickJumpOpen, isFinishConfirmOpen, isSaving, blocker.state, isFocusMode, setIsFocusMode])
 
     const handleTouchStart = (e) => {
         didSwipeRef.current = false
@@ -532,7 +539,7 @@ export const Reader = () => {
                         </button>
                     ) : currentPage === 604 ? (
                         <button
-                            onClick={handleFinishKhatm}
+                            onClick={() => setIsFinishConfirmOpen(true)}
                             disabled={isSaving || !user}
                             className={`flex-1 px-4 py-3 rounded-lg font-bold transition flex items-center justify-center gap-2 ${!user
                                 ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
@@ -602,6 +609,62 @@ export const Reader = () => {
                     onClose={() => setIsQuickJumpOpen(false)}
                 />
             )}
+
+            {/* Finish Khatm Confirmation Modal */}
+            {isFinishConfirmOpen && (() => {
+                const startPage = Math.min(lastSavedPage, 604)
+                const finalPagesCount = 604 - startPage + 1
+                const pagesSummary = finalPagesCount === 1
+                    ? 'page 604'
+                    : `pages ${startPage}–604 (${finalPagesCount} pages)`
+
+                return (
+                    <div
+                        className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="finish-khatm-title"
+                        onClick={(e) => {
+                            if (e.target === e.currentTarget && !isSaving) {
+                                setIsFinishConfirmOpen(false)
+                            }
+                        }}
+                    >
+                        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 text-left">
+                            <h2
+                                id="finish-khatm-title"
+                                className="text-lg font-bold text-slate-900 dark:text-slate-100"
+                            >
+                                Complete This Khatm?
+                            </h2>
+                            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                                This will log{' '}
+                                <strong className="text-slate-800 dark:text-slate-200">{pagesSummary}</strong>, mark
+                                this Khatm as completed, and reset the bookmark to Surah 1:1.
+                            </p>
+
+                            <div className="mt-6 flex flex-col gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={handleFinishKhatm}
+                                    disabled={isSaving}
+                                    className="w-full px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 shadow-sm shadow-amber-500/20 transition disabled:opacity-50"
+                                >
+                                    {isSaving ? 'Completing...' : 'Yes, Complete Khatm'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsFinishConfirmOpen(false)}
+                                    disabled={isSaving}
+                                    className="w-full px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition disabled:opacity-50"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )
+            })()}
 
             {/* Unsaved Progress Leave Guard Modal */}
             {blocker.state === 'blocked' && (
