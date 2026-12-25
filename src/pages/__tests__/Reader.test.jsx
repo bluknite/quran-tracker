@@ -361,4 +361,62 @@ describe('Reader page', () => {
         expect(pageImg.className).toContain('invert-[.91]')
         expect(localStorage.getItem('quran_tracker_reader_theme')).toBe('night')
     })
+
+    it('supports RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev) and preloads adjacent page images', async () => {
+        const user = userEvent.setup()
+        const preloadedSrcs = []
+        const OriginalImage = globalThis.Image
+        globalThis.Image = class MockImage {
+            set src(value) {
+                preloadedSrcs.push(value)
+            }
+        }
+
+        try {
+            renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+            // Preloaded adjacent pages 23 and 21
+            expect(preloadedSrcs.some((s) => s.includes('page_023.jpg'))).toBe(true)
+            expect(preloadedSrcs.some((s) => s.includes('page_021.jpg'))).toBe(true)
+
+            // ArrowLeft -> Next page (23), ArrowRight -> Prev page (22)
+            await user.keyboard('{ArrowLeft}')
+            expect(screen.getByRole('img', { name: 'Quran Page 23' })).toBeInTheDocument()
+
+            await user.keyboard('{ArrowRight}')
+            expect(screen.getByRole('img', { name: 'Quran Page 22' })).toBeInTheDocument()
+
+            // Modifier keys (e.g. Alt+ArrowLeft browser back) should not turn pages
+            fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true })
+            expect(screen.getByRole('img', { name: 'Quran Page 22' })).toBeInTheDocument()
+        } finally {
+            globalThis.Image = OriginalImage
+        }
+    })
+
+    it('toggles Focus Mode via toolbar button, page tap, Exit Focus button, and Escape key', async () => {
+        const user = userEvent.setup()
+        const { container } = renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+        const root = container.querySelector('[data-focus-mode]')
+        expect(root).toHaveAttribute('data-focus-mode', 'false')
+        expect(screen.getByRole('button', { name: /next/i })).toBeInTheDocument()
+
+        // Enter via Focus button -> hides bottom bar and shows Exit Focus pill
+        await user.click(screen.getByRole('button', { name: /enter focus mode/i }))
+        expect(root).toHaveAttribute('data-focus-mode', 'true')
+        expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /exit focus mode/i })).toBeInTheDocument()
+
+        // Exit via Escape key
+        await user.keyboard('{Escape}')
+        expect(root).toHaveAttribute('data-focus-mode', 'false')
+        expect(screen.getByRole('button', { name: /next/i })).toBeInTheDocument()
+
+        // Tap page image to enter Focus Mode, then click Exit Focus button
+        await user.click(screen.getByRole('img', { name: 'Quran Page 22' }))
+        expect(root).toHaveAttribute('data-focus-mode', 'true')
+        await user.click(screen.getByRole('button', { name: /exit focus mode/i }))
+        expect(root).toHaveAttribute('data-focus-mode', 'false')
+    })
 })

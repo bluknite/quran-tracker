@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -36,7 +36,7 @@ export const Reader = () => {
     const [searchParams] = useSearchParams()
     const navigate = useNavigate()
     const { user } = useAuth()
-    const { readerTheme, setReaderTheme } = useSettings()
+    const { readerTheme, setReaderTheme, isFocusMode, setIsFocusMode } = useSettings()
     const { showToast } = useToast()
 
     const khatmId = searchParams.get('khatmId')
@@ -136,20 +136,79 @@ export const Reader = () => {
     // Touch gesture tracking refs
     const touchStartX = useRef(null)
     const touchEndX = useRef(null)
+    const didSwipeRef = useRef(false)
 
     // Current page data
     const currentMapping = useMemo(() => getPageMapping(currentPage), [currentPage])
 
-    // Handlers for navigation
-    const goToNextPage = () => {
-        if (currentPage < 604) setCurrentPage(p => p + 1)
-    }
+    // Format image URL (e.g. page_001.jpg, page_042.jpg, page_604.jpg)
+    // Use import.meta.env.BASE_URL for GitHub Pages compatibility
+    const basePath = import.meta.env.BASE_URL.replace(/\/+$/, '')
+    const getPageImageUrl = useCallback(
+        (page) => `${basePath}/quran-pages/page_${String(page).padStart(3, '0')}.jpg`,
+        [basePath]
+    )
 
-    const goToPrevPage = () => {
-        if (currentPage > 1) setCurrentPage(p => p - 1)
-    }
+    // Handlers for navigation
+    const goToNextPage = useCallback(() => {
+        setCurrentPage((p) => (p < 604 ? p + 1 : p))
+    }, [])
+
+    const goToPrevPage = useCallback(() => {
+        setCurrentPage((p) => (p > 1 ? p - 1 : p))
+    }, [])
+
+    // Preload adjacent pages (next & previous) to eliminate page-turn flash
+    useEffect(() => {
+        if (typeof Image === 'undefined') return
+        const pagesToPreload = [currentPage + 1, currentPage - 1].filter(
+            (p) => p >= 1 && p <= 604
+        )
+        pagesToPreload.forEach((p) => {
+            const img = new Image()
+            img.src = getPageImageUrl(p)
+        })
+    }, [currentPage, getPageImageUrl])
+
+    // Ensure Focus Mode resets if the user navigates away from the Reader
+    useEffect(() => {
+        return () => setIsFocusMode(false)
+    }, [setIsFocusMode])
+
+    // Desktop RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev, Escape = Exit Focus Mode)
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (isQuickJumpOpen || blocker.state === 'blocked') return
+            if (e.metaKey || e.ctrlKey || e.altKey) return
+
+            const target = e.target
+            if (
+                target &&
+                (target.tagName === 'INPUT' ||
+                    target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    target.isContentEditable)
+            ) {
+                return
+            }
+
+            if (e.key === 'ArrowLeft') {
+                e.preventDefault()
+                goToNextPage()
+            } else if (e.key === 'ArrowRight') {
+                e.preventDefault()
+                goToPrevPage()
+            } else if (e.key === 'Escape' && isFocusMode) {
+                setIsFocusMode(false)
+            }
+        }
+
+        window.addEventListener('keydown', handleKeyDown)
+        return () => window.removeEventListener('keydown', handleKeyDown)
+    }, [goToNextPage, goToPrevPage, isQuickJumpOpen, blocker.state, isFocusMode, setIsFocusMode])
 
     const handleTouchStart = (e) => {
+        didSwipeRef.current = false
         touchEndX.current = null // Reset end position on new touch
         touchStartX.current = e.targetTouches[0].clientX
     }
@@ -166,12 +225,22 @@ export const Reader = () => {
         const SWIPE_THRESHOLD = 50 // Minimum distance in pixels to trigger a swipe
 
         if (deltaX > SWIPE_THRESHOLD) {
+            didSwipeRef.current = true
             // Swiped left -> Go to Prev Page (Follows right button)
             goToPrevPage()
         } else if (deltaX < -SWIPE_THRESHOLD) {
+            didSwipeRef.current = true
             // Swiped right -> Go to Next Page (Follows left button)
             goToNextPage()
         }
+    }
+
+    const handlePageTap = () => {
+        if (didSwipeRef.current) {
+            didSwipeRef.current = false
+            return
+        }
+        setIsFocusMode((prev) => !prev)
     }
 
     const persistCurrentProgress = async () => {
@@ -282,10 +351,7 @@ export const Reader = () => {
         setIsUndoing(false)
     }
 
-    // Format image URL (e.g. page_001.jpg, page_042.jpg, page_604.jpg)
-    // Use import.meta.env.BASE_URL for GitHub Pages compatibility
-    const basePath = import.meta.env.BASE_URL.replace(/\/+$/, '')
-    const imageUrl = `${basePath}/quran-pages/page_${String(currentPage).padStart(3, '0')}.jpg`
+    const imageUrl = getPageImageUrl(currentPage)
 
     // Extract active Surah & Juz metadata for the header
     const activeSurahMeta = useMemo(() => {
@@ -303,6 +369,7 @@ export const Reader = () => {
     return (
         <div
             data-reader-theme={readerTheme}
+            data-focus-mode={isFocusMode ? 'true' : 'false'}
             className={`flex flex-col h-full w-full overflow-hidden transition-colors duration-300 ${activeTheme.containerClass}`}
         >
 
@@ -345,52 +412,80 @@ export const Reader = () => {
                 document.getElementById('navbar-center-portal')
             )}
 
-            {/* Reader Toolbar (Appearance + Touch Swipe) */}
-            <div className="w-full bg-slate-50/90 dark:bg-slate-800/80 border-b border-slate-200/60 dark:border-slate-700/50 py-1.5 px-4 shadow-xs flex justify-center z-10 shrink-0">
-                <div className="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 px-1 sm:px-4">
-                    <div
-                        role="group"
-                        aria-label="Reader appearance"
-                        className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-slate-900/70 p-0.5"
-                    >
-                        {READER_THEME_OPTIONS.map((option) => {
-                            const isSelected = readerTheme === option.id
-                            return (
-                                <button
-                                    key={option.id}
-                                    type="button"
-                                    aria-pressed={isSelected}
-                                    onClick={() => setReaderTheme(option.id)}
-                                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                                        isSelected
-                                            ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
-                                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                                    }`}
-                                >
-                                    {option.label}
-                                </button>
-                            )
-                        })}
-                    </div>
+            {/* Reader Toolbar (Appearance + Focus Mode + Touch Swipe) */}
+            {!isFocusMode && (
+                <div className="w-full bg-slate-50/90 dark:bg-slate-800/80 border-b border-slate-200/60 dark:border-slate-700/50 py-1.5 px-4 shadow-xs flex justify-center z-10 shrink-0">
+                    <div className="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 px-1 sm:px-4">
+                        <div
+                            role="group"
+                            aria-label="Reader appearance"
+                            className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-slate-900/70 p-0.5"
+                        >
+                            {READER_THEME_OPTIONS.map((option) => {
+                                const isSelected = readerTheme === option.id
+                                return (
+                                    <button
+                                        key={option.id}
+                                        type="button"
+                                        aria-pressed={isSelected}
+                                        onClick={() => setReaderTheme(option.id)}
+                                        className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                            isSelected
+                                                ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                        }`}
+                                    >
+                                        {option.label}
+                                    </button>
+                                )
+                            })}
+                        </div>
 
-                    {isTouchDevice && (
-                        <label className="inline-flex items-center gap-2 cursor-pointer">
-                            <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                                Swipe
-                            </span>
-                            <span className="relative inline-flex items-center">
-                                <input
-                                    type="checkbox"
-                                    className="sr-only peer"
-                                    checked={isSwipeEnabled}
-                                    onChange={(e) => setIsSwipeEnabled(e.target.checked)}
-                                />
-                                <span className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-500 shadow-inner"></span>
-                            </span>
-                        </label>
-                    )}
+                        <div className="flex items-center gap-3">
+                            {isTouchDevice && (
+                                <label className="inline-flex items-center gap-2 cursor-pointer">
+                                    <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                                        Swipe
+                                    </span>
+                                    <span className="relative inline-flex items-center">
+                                        <input
+                                            type="checkbox"
+                                            className="sr-only peer"
+                                            checked={isSwipeEnabled}
+                                            onChange={(e) => setIsSwipeEnabled(e.target.checked)}
+                                        />
+                                        <span className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-500 shadow-inner"></span>
+                                    </span>
+                                </label>
+                            )}
+
+                            <button
+                                type="button"
+                                onClick={() => setIsFocusMode(true)}
+                                aria-label="Enter focus mode"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-300 bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-700 transition-colors"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.75} stroke="currentColor" className="w-3.5 h-3.5">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                                </svg>
+                                <span>Focus</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
-            </div>
+            )}
+
+            {/* Floating Exit Focus Mode Pill */}
+            {isFocusMode && (
+                <button
+                    type="button"
+                    onClick={() => setIsFocusMode(false)}
+                    aria-label="Exit focus mode"
+                    className="fixed top-3 right-3 z-50 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/75 text-white hover:bg-slate-900 backdrop-blur-md shadow-md transition-opacity"
+                >
+                    Exit Focus
+                </button>
+            )}
 
             {/* Reader Container (Scrollable Region) */}
             <div
@@ -402,12 +497,15 @@ export const Reader = () => {
                 <img
                     src={imageUrl}
                     alt={`Quran Page ${currentPage}`}
-                    className={`max-h-full w-full max-w-5xl object-contain pt-4 pb-28 transition-[filter] duration-300 ${activeTheme.imageClass}`}
-                    loading="lazy"
+                    onClick={handlePageTap}
+                    className={`max-h-full w-full max-w-5xl object-contain cursor-pointer transition-[filter] duration-300 ${
+                        isFocusMode ? 'py-2' : 'pt-4 pb-28'
+                    } ${activeTheme.imageClass}`}
                 />
             </div>
 
             {/* Bottom Utility Bar (Sticky) */}
+            {!isFocusMode && (
             <div className="fixed bottom-0 left-0 right-0 w-full flex justify-between items-center gap-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg p-4 px-4 sm:px-8 shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50 border-t border-slate-200/50 dark:border-slate-700/50">
                 <button
                     onClick={goToNextPage}
@@ -491,6 +589,7 @@ export const Reader = () => {
                     Prev →
                 </button>
             </div>
+            )}
 
             {/* Quick Jump Modal (Surah / Juz / Page) */}
             {isQuickJumpOpen && (

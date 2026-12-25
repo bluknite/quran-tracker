@@ -8,6 +8,8 @@ const SettingsContext = createContext({
     setShowDebug: noop,
     readerTheme: 'paper',
     setReaderTheme: noop,
+    isFocusMode: false,
+    setIsFocusMode: noop,
 })
 
 export const SettingsProvider = ({ children }) => {
@@ -20,6 +22,8 @@ export const SettingsProvider = ({ children }) => {
         const stored = localStorage.getItem('quran_tracker_reader_theme')
         return VALID_READER_THEMES.includes(stored) ? stored : 'paper'
     })
+
+    const [isFocusMode, setIsFocusMode] = useState(false)
 
     const setReaderTheme = (nextTheme) => {
         if (VALID_READER_THEMES.includes(nextTheme)) {
@@ -36,7 +40,16 @@ export const SettingsProvider = ({ children }) => {
     }, [readerTheme])
 
     return (
-        <SettingsContext.Provider value={{ showDebug, setShowDebug, readerTheme, setReaderTheme }}>
+        <SettingsContext.Provider
+            value={{
+                showDebug,
+                setShowDebug,
+                readerTheme,
+                setReaderTheme,
+                isFocusMode,
+                setIsFocusMode,
+            }}
+        >
             {children}
         </SettingsContext.Provider>
     )

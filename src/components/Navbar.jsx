@@ -5,7 +5,7 @@ import { useSettings } from '../context/SettingsContext'
 
 export const Navbar = () => {
     const { user, signInWithGoogle, signOut } = useAuth()
-    const { showDebug, setShowDebug, readerTheme, setReaderTheme } = useSettings()
+    const { showDebug, setShowDebug, readerTheme, setReaderTheme, isFocusMode } = useSettings()
     const [isSettingsOpen, setIsSettingsOpen] = useState(false)
     const settingsRef = useRef(null)
     const location = useLocation()
@@ -24,7 +24,7 @@ export const Navbar = () => {
     }, [])
 
     return (
-        <nav className="bg-white/80 dark:bg-slate-800/80 backdrop-blur-md sticky top-0 z-50 border-b border-gray-200 dark:border-slate-700/50 transition-colors duration-300">
+        <nav className={`bg-white/80 dark:bg-slate-800/80 backdrop-blur-md sticky top-0 z-50 border-b border-gray-200 dark:border-slate-700/50 transition-colors duration-300 ${isReading && isFocusMode ? 'hidden' : ''}`}>
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex justify-between min-h-[4rem] py-1.5 sm:py-0 relative items-center">
                     <div className="flex items-center z-10 shrink-0">
