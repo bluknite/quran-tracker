@@ -1,13 +1,37 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Navbar } from './Navbar'
 import { ScrollToTop } from './ScrollToTop'
 
 export const Layout = () => {
+    const [isOnline, setIsOnline] = useState(() =>
+        typeof navigator !== 'undefined' ? navigator.onLine : true
+    )
+
+    useEffect(() => {
+        const handleOnline = () => setIsOnline(true)
+        const handleOffline = () => setIsOnline(false)
+
+        window.addEventListener('online', handleOnline)
+        window.addEventListener('offline', handleOffline)
+        return () => {
+            window.removeEventListener('online', handleOnline)
+            window.removeEventListener('offline', handleOffline)
+        }
+    }, [])
+
     return (
         <div className="min-h-screen flex flex-col bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300">
             <ScrollToTop />
             <Navbar />
+            {!isOnline && (
+                <div
+                    role="status"
+                    className="w-full bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200/80 dark:border-amber-500/30 px-4 py-1.5 text-center text-xs font-medium text-amber-800 dark:text-amber-200"
+                >
+                    You&apos;re offline — cached Mushaf pages remain readable; saving progress requires a connection.
+                </div>
+            )}
             <main className="flex-1 w-full relative">
                 <Suspense
                     fallback={
