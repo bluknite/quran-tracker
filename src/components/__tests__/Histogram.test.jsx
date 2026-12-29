@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SettingsProvider } from '../../context/SettingsContext'
 import { Histogram, CustomTooltip } from '../Histogram'
+import { TestQueryProvider } from '../../test/queryTestUtils'
 
 const mockAuthState = {
     user: { id: 'user-1' },
@@ -41,11 +42,13 @@ vi.mock('recharts', () => ({
     Tooltip: () => null,
 }))
 
-function renderHistogram(khatm, refreshTrigger = 0) {
+function renderHistogram(khatm, queryClient) {
     return render(
-        <SettingsProvider>
-            <Histogram khatm={khatm} refreshTrigger={refreshTrigger} />
-        </SettingsProvider>
+        <TestQueryProvider client={queryClient}>
+            <SettingsProvider>
+                <Histogram khatm={khatm} />
+            </SettingsProvider>
+        </TestQueryProvider>
     )
 }
 

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, Link, Outlet, useLocation } from 'react-router-dom'
 import { Reader } from '../Reader'
 import { SettingsProvider } from '../../context/SettingsContext'
+import { TestQueryProvider } from '../../test/queryTestUtils'
 import pageMapping from '../../data/page-verse-mapping.json'
 
 const mockAuthState = {
@@ -47,7 +48,7 @@ function TestShell() {
     )
 }
 
-function renderReader(initialUrl = '/read?khatmId=khatm-1&surah=2&ayah=142') {
+function renderReader(initialUrl = '/read?khatmId=khatm-1&surah=2&ayah=142', queryClient) {
     const router = createMemoryRouter(
         [
             {
@@ -62,9 +63,11 @@ function renderReader(initialUrl = '/read?khatmId=khatm-1&surah=2&ayah=142') {
         { initialEntries: [initialUrl] }
     )
     return render(
-        <SettingsProvider>
-            <RouterProvider router={router} />
-        </SettingsProvider>
+        <TestQueryProvider client={queryClient}>
+            <SettingsProvider>
+                <RouterProvider router={router} />
+            </SettingsProvider>
+        </TestQueryProvider>
     )
 }
 

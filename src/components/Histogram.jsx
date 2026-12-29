@@ -1,7 +1,8 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useState, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
-import { fetchReadingHistory } from '../lib/db'
+import { readingHistoryQueryOptions } from '../lib/queries'
 import { TOTAL_PAGES, getPageNumber } from '../lib/quran'
 import { calculateTargetPacing } from '../lib/pacing'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
@@ -86,22 +87,14 @@ const RANGE_OPTIONS = [
     { id: 'all', label: 'All' },
 ]
 
-export const Histogram = ({ khatm, refreshTrigger = 0 }) => {
+export const Histogram = ({ khatm }) => {
     const { user } = useAuth()
-    const [history, setHistory] = useState([])
-    const [loading, setLoading] = useState(true)
     const [range, setRange] = useState('14d')
 
-    useEffect(() => {
-        const loadHistory = async () => {
-            if (user && khatm?.id) {
-                const data = await fetchReadingHistory(khatm.id)
-                setHistory(data)
-            }
-            setLoading(false)
-        }
-        loadHistory()
-    }, [user, khatm?.id, refreshTrigger])
+    const { data: history = [], isLoading: loading } = useQuery({
+        ...readingHistoryQueryOptions(khatm?.id),
+        enabled: Boolean(user && khatm?.id),
+    })
 
     // Compute current and longest consecutive-day reading streaks
     const streaks = useMemo(() => {

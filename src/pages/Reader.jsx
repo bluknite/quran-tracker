@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, Maximize2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { useToast } from '../context/ToastContext'
-import { updateKhatmProgress, logPageRangeRead, finishKhatm, fetchReadingHistory, undoHighestReadPage } from '../lib/db'
+import { updateKhatmProgress, logPageRangeRead, finishKhatm, undoHighestReadPage } from '../lib/db'
+import { queryKeys, readingHistoryQueryOptions, invalidateKhatmCaches } from '../lib/queries'
 import { getPageNumber, getPageMapping, getSurahByNumber, getJuzNumber } from '../lib/quran'
 import { QuickJumpModal } from '../components/QuickJumpModal'
 
@@ -36,6 +38,7 @@ const READER_THEME_OPTIONS = [
 export const Reader = () => {
     const [searchParams] = useSearchParams()
     const navigate = useNavigate()
+    const queryClient = useQueryClient()
     const { user } = useAuth()
     const { readerTheme, setReaderTheme, isFocusMode, setIsFocusMode } = useSettings()
     const { showToast } = useToast()
@@ -50,9 +53,18 @@ export const Reader = () => {
     const [isUndoing, setIsUndoing] = useState(false)
     const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false)
     const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false)
-    const [highestPageRead, setHighestPageRead] = useState(null)
     const lastSavedPageRef = useRef(currentPage)
     const isFinishingRef = useRef(false)
+
+    const { data: readingHistory } = useQuery({
+        ...readingHistoryQueryOptions(khatmId),
+        enabled: Boolean(user && khatmId),
+    })
+
+    const highestPageRead = useMemo(() => {
+        if (!readingHistory || readingHistory.length === 0) return null
+        return Math.max(...readingHistory.map((h) => h.page_number))
+    }, [readingHistory])
 
     const unsavedPages = user && khatmId ? Math.max(0, currentPage - lastSavedPage) : 0
     const hasUnsavedProgress = unsavedPages > 0
@@ -90,22 +102,6 @@ export const Reader = () => {
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
     }, [blocker, isSaving])
-
-    // Load highest page read to conditionally determine if we are at the edge
-    useEffect(() => {
-        if (!khatmId || !user) return
-
-        let isMounted = true
-        fetchReadingHistory(khatmId).then(history => {
-            if (!isMounted) return
-            if (history && history.length > 0) {
-                setHighestPageRead(Math.max(...history.map(h => h.page_number)))
-            } else {
-                setHighestPageRead(null)
-            }
-        })
-        return () => { isMounted = false }
-    }, [khatmId, user])
 
     // Scroll to top whenever the page changes
     useEffect(() => {
@@ -261,11 +257,29 @@ export const Reader = () => {
         // We only log if they moved forward (backwards means already read).
         let savedCount = 0
         if (currentPage > lastSavedPageRef.current) {
+            const startPage = lastSavedPageRef.current
             const endPage = currentPage - 1
-            savedCount = endPage - lastSavedPageRef.current + 1
-            await logPageRangeRead(user.id, khatmId, lastSavedPageRef.current, endPage)
-            setHighestPageRead(prev => Math.max(prev || 0, endPage))
+            savedCount = endPage - startPage + 1
+            await logPageRangeRead(user.id, khatmId, startPage, endPage)
+
+            const nowIso = new Date().toISOString()
+            queryClient.setQueryData(queryKeys.readingHistory(khatmId), (prev = []) => {
+                const existing = new Set(prev.map((entry) => entry.page_number))
+                const added = []
+                for (let p = endPage; p >= startPage; p--) {
+                    if (!existing.has(p)) {
+                        added.push({ page_number: p, read_at: nowIso })
+                    }
+                }
+                return [...added, ...prev]
+            })
+            queryClient.invalidateQueries({
+                queryKey: queryKeys.readingHistory(khatmId),
+                refetchType: 'inactive',
+            })
         }
+
+        invalidateKhatmCaches(queryClient, { userId: user.id, khatmId })
 
         // Update the reference point for the next bulk save.
         // Now, this current unread page becomes the start of the next range!
@@ -317,6 +331,12 @@ export const Reader = () => {
             // Mark Khatm as completed
             await finishKhatm(khatmId)
 
+            invalidateKhatmCaches(queryClient, {
+                userId: user.id,
+                khatmId,
+                includeHistory: true,
+            })
+
             lastSavedPageRef.current = 604
             setLastSavedPage(604)
 
@@ -339,13 +359,17 @@ export const Reader = () => {
         const success = await undoHighestReadPage(khatmId)
 
         if (success) {
-            // Re-fetch highest page to update state and hide button
-            const history = await fetchReadingHistory(khatmId)
+            // Re-fetch highest page into the shared cache to update state and hide button
+            const history = await queryClient.fetchQuery({
+                ...readingHistoryQueryOptions(khatmId),
+                staleTime: 0,
+            })
+            invalidateKhatmCaches(queryClient, { userId: user.id, khatmId })
+
             let newHighest = null
             if (history && history.length > 0) {
-                newHighest = Math.max(...history.map(h => h.page_number))
+                newHighest = Math.max(...history.map((h) => h.page_number))
             }
-            setHighestPageRead(newHighest)
 
             // Adjust the save tracker so we don't accidentally re-log the deleted block
             const nextSavedPage = newHighest ? newHighest + 1 : 1

@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { Home } from '../Home'
+import { TestQueryProvider } from '../../test/queryTestUtils'
 
 const mockAuthState = {
     user: null,
@@ -22,15 +23,17 @@ vi.mock('../../lib/db', () => ({
     createKhatm: createKhatmMock,
 }))
 
-function renderHome() {
+function renderHome(queryClient) {
     return render(
-        <MemoryRouter initialEntries={['/']}>
-            <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/khatm/:id" element={<div>Khatm Detail Destination</div>} />
-                <Route path="/read" element={<div>Reader Destination</div>} />
-            </Routes>
-        </MemoryRouter>
+        <TestQueryProvider client={queryClient}>
+            <MemoryRouter initialEntries={['/']}>
+                <Routes>
+                    <Route path="/" element={<Home />} />
+                    <Route path="/khatm/:id" element={<div>Khatm Detail Destination</div>} />
+                    <Route path="/read" element={<div>Reader Destination</div>} />
+                </Routes>
+            </MemoryRouter>
+        </TestQueryProvider>
     )
 }
 

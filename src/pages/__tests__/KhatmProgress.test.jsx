@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { KhatmProgress } from '../KhatmProgress'
 import { ToastProvider } from '../../context/ToastContext'
+import { TestQueryProvider, createTestQueryClient } from '../../test/queryTestUtils'
+import { queryKeys } from '../../lib/queries'
 import pageMapping from '../../data/page-verse-mapping.json'
 
 const mockAuthState = {
@@ -43,28 +45,32 @@ vi.mock('../../lib/db', () => ({
 }))
 
 vi.mock('../../components/Histogram', () => ({
-    Histogram: ({ khatm, refreshTrigger }) => (
+    Histogram: ({ khatm }) => (
         <div
             data-testid="histogram-stub"
             data-khatm-id={khatm?.id}
             data-target-date={khatm?.target_completion_date || ''}
-            data-refresh={refreshTrigger}
         />
     ),
 }))
 
-function renderKhatmProgress(khatmId = 'khatm-1') {
-    return render(
-        <ToastProvider>
-            <MemoryRouter initialEntries={[`/khatm/${khatmId}`]}>
-                <Routes>
-                    <Route path="/" element={<div>Dashboard Home</div>} />
-                    <Route path="/khatm/:id" element={<KhatmProgress />} />
-                    <Route path="/read" element={<div>Reader Page</div>} />
-                </Routes>
-            </MemoryRouter>
-        </ToastProvider>
-    )
+function renderKhatmProgress(khatmId = 'khatm-1', queryClient = createTestQueryClient()) {
+    return {
+        queryClient,
+        ...render(
+            <TestQueryProvider client={queryClient}>
+                <ToastProvider>
+                    <MemoryRouter initialEntries={[`/khatm/${khatmId}`]}>
+                        <Routes>
+                            <Route path="/" element={<div>Dashboard Home</div>} />
+                            <Route path="/khatm/:id" element={<KhatmProgress />} />
+                            <Route path="/read" element={<div>Reader Page</div>} />
+                        </Routes>
+                    </MemoryRouter>
+                </ToastProvider>
+            </TestQueryProvider>
+        ),
+    }
 }
 
 describe('KhatmProgress page', () => {
@@ -137,7 +143,7 @@ describe('KhatmProgress page', () => {
         expect(screen.getByText('Fajr Recitation')).toBeInTheDocument()
     })
 
-    it('logs previous reading manually, advances bookmark to next unread page, and refreshes histogram', async () => {
+    it('logs previous reading manually, advances bookmark to next unread page, and updates shared readingHistory cache', async () => {
         const user = userEvent.setup()
         getKhatmMock.mockResolvedValue({
             id: 'khatm-1',
@@ -153,19 +159,18 @@ describe('KhatmProgress page', () => {
         })
         logManualPageRangeReadMock.mockResolvedValue()
         // Highest read page after manual log is page 21 -> next bookmark should be page 22 (Surah 2:142)
-        fetchReadingHistoryMock.mockResolvedValue([
+        const updatedHistory = [
             { page_number: 21, read_at: '2026-03-05T12:00:00.000Z' },
             { page_number: 1, read_at: '2026-03-05T12:00:00.000Z' },
-        ])
+        ]
+        fetchReadingHistoryMock.mockResolvedValue(updatedHistory)
         updateKhatmProgressMock.mockResolvedValue()
 
-        renderKhatmProgress('khatm-1')
+        const { queryClient } = renderKhatmProgress('khatm-1')
 
         await waitFor(() => {
             expect(screen.getByRole('button', { name: /log previous reading/i })).toBeInTheDocument()
         })
-
-        expect(screen.getByTestId('histogram-stub')).toHaveAttribute('data-refresh', '0')
 
         await user.click(screen.getByRole('button', { name: /log previous reading/i }))
         await user.type(screen.getByPlaceholderText('1'), '1')
@@ -186,8 +191,9 @@ describe('KhatmProgress page', () => {
             pageMapping['22'].start.surah,
             pageMapping['22'].start.ayah
         )
+        // Shared TanStack Query readingHistory cache is populated with fresh history
         await waitFor(() => {
-            expect(screen.getByTestId('histogram-stub')).toHaveAttribute('data-refresh', '1')
+            expect(queryClient.getQueryData(queryKeys.readingHistory('khatm-1'))).toEqual(updatedHistory)
         })
         // Local progress UI updates immediately to Surah 2:142 (Al-Baqara)
         expect(screen.getByText('Al-Baqara')).toBeInTheDocument()
@@ -341,5 +347,34 @@ describe('KhatmProgress page', () => {
         expect(
             screen.getByText(/Finished 5 days ahead of your Mar 15, 2026 goal/i)
         ).toBeInTheDocument()
+    })
+
+    it('reuses cached readingHistory in Recent Activity without refetching when fresh', async () => {
+        const user = userEvent.setup()
+        const queryClient = createTestQueryClient()
+        queryClient.setQueryData(queryKeys.readingHistory('khatm-cached'), [
+            { page_number: 5, read_at: '2026-03-08T12:00:00.000Z' },
+            { page_number: 4, read_at: '2026-03-08T12:00:00.000Z' },
+        ])
+
+        getKhatmMock.mockResolvedValue({
+            id: 'khatm-cached',
+            user_id: 'user-1',
+            khatm_number: 1,
+            user_label: null,
+            status: 'active',
+            surah_number: 1,
+            ayah_number: 1,
+            started_at: '2026-03-01T12:00:00.000Z',
+            created_at: '2026-03-01T12:00:00.000Z',
+            completed_at: null,
+        })
+
+        renderKhatmProgress('khatm-cached', queryClient)
+
+        await user.click(await screen.findByRole('button', { name: /recent activity/i }))
+
+        expect(await screen.findByText('Pages 4–5')).toBeInTheDocument()
+        expect(fetchReadingHistoryMock).not.toHaveBeenCalled()
     })
 })

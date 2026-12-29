@@ -1,17 +1,22 @@
 import { useEffect, useState, useMemo, lazy, Suspense } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, X, Pencil, ChevronDown } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import {
-    getKhatm,
     updateKhatmLabel,
     updateKhatmTargetDate,
     logManualPageRangeRead,
     updateKhatmProgress,
-    fetchReadingHistory,
     deleteReadingHistoryEntries,
 } from '../lib/db'
+import {
+    queryKeys,
+    khatmQueryOptions,
+    readingHistoryQueryOptions,
+    invalidateKhatmCaches,
+} from '../lib/queries'
 import {
     TOTAL_PAGES,
     getKhatmName,
@@ -80,65 +85,43 @@ export const KhatmProgress = () => {
     const { user } = useAuth()
     const { showToast } = useToast()
     const navigate = useNavigate()
+    const queryClient = useQueryClient()
 
-    const [khatm, setKhatm] = useState(null)
-    const [loading, setLoading] = useState(true)
     const [isEditingLabel, setIsEditingLabel] = useState(false)
     const [editLabelValue, setEditLabelValue] = useState('')
-    const [savingLabel, setSavingLabel] = useState(false)
 
     // Target Finish Date State
     const [isEditingTargetDate, setIsEditingTargetDate] = useState(false)
     const [targetDateInput, setTargetDateInput] = useState('')
-    const [savingTargetDate, setSavingTargetDate] = useState(false)
 
     // Manual Log State
     const [showManualEntry, setShowManualEntry] = useState(false)
     const [manualStart, setManualStart] = useState('')
     const [manualEnd, setManualEnd] = useState('')
     const [manualDate, setManualDate] = useState(() => new Date().toISOString().split('T')[0])
-    const [manualLogLoading, setManualLogLoading] = useState(false)
-    const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0)
 
     // Recent Activity Log State
     const [showRecentActivity, setShowRecentActivity] = useState(false)
-    const [activityHistory, setActivityHistory] = useState([])
-    const [activityLoading, setActivityLoading] = useState(false)
     const [deletingSessionId, setDeletingSessionId] = useState(null)
 
-    useEffect(() => {
-        const loadKhatm = async () => {
-            if (user && id) {
-                const data = await getKhatm(id)
-                // Security check - if Khatm doesn't exist or isn't theirs, boot them.
-                if (!data || data.user_id !== user.id) {
-                    navigate('/')
-                    return
-                }
-                setKhatm(data)
-                setEditLabelValue(data.user_label || '')
-                setTargetDateInput(data.target_completion_date || '')
-            }
-            setLoading(false)
-        }
-        loadKhatm()
-    }, [user, id, navigate])
+    const { data: khatmData, isLoading: loading, isFetched } = useQuery({
+        ...khatmQueryOptions(id),
+        enabled: Boolean(user && id),
+    })
+
+    const isAuthorized = Boolean(khatmData && user && khatmData.user_id === user.id)
+    const khatm = isAuthorized ? khatmData : null
 
     useEffect(() => {
-        if (!showRecentActivity || !khatm?.id) return
-
-        let isMounted = true
-        const loadActivity = async () => {
-            setActivityLoading(true)
-            const data = await fetchReadingHistory(khatm.id)
-            if (isMounted) {
-                setActivityHistory(data)
-                setActivityLoading(false)
-            }
+        if (user && id && isFetched && !isAuthorized) {
+            navigate('/')
         }
-        loadActivity()
-        return () => { isMounted = false }
-    }, [showRecentActivity, khatm?.id, historyRefreshTrigger])
+    }, [user, id, isFetched, isAuthorized, navigate])
+
+    const { data: activityHistory = [], isLoading: activityLoading } = useQuery({
+        ...readingHistoryQueryOptions(khatm?.id),
+        enabled: Boolean(showRecentActivity && khatm?.id),
+    })
 
     const activitySessions = useMemo(
         () => groupHistoryIntoSessions(activityHistory),
@@ -156,140 +139,170 @@ export const KhatmProgress = () => {
         })
     }, [khatm])
 
-    const handleSaveLabel = async () => {
-        setSavingLabel(true)
-        try {
-            const trimmedLabel = editLabelValue.trim() || null
+    const saveLabelMutation = useMutation({
+        mutationFn: async (trimmedLabel) => {
             await updateKhatmLabel(khatm.id, trimmedLabel)
-            setKhatm({ ...khatm, user_label: trimmedLabel })
+            return trimmedLabel
+        },
+        onSuccess: (trimmedLabel) => {
+            queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
+                prev ? { ...prev, user_label: trimmedLabel } : prev
+            )
+            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
             setIsEditingLabel(false)
             showToast(trimmedLabel ? 'Label updated' : 'Label cleared')
-        } catch (error) {
+        },
+        onError: (error) => {
             console.error(error)
             showToast('Failed to update label', 'error')
-        } finally {
-            setSavingLabel(false)
-        }
+        },
+    })
+
+    const savingLabel = saveLabelMutation.isPending
+
+    const handleSaveLabel = () => {
+        if (!khatm?.id) return
+        saveLabelMutation.mutate(editLabelValue.trim() || null)
     }
 
-    const handleSaveTargetDate = async (e) => {
-        e.preventDefault()
-        if (!khatm?.id) return
-        setSavingTargetDate(true)
-        try {
-            const nextDate = targetDateInput.trim() || null
-            const result = await updateKhatmTargetDate(khatm.id, nextDate)
-            setKhatm((prev) => ({
-                ...prev,
-                target_completion_date: result.target_completion_date,
-            }))
-            setTargetDateInput(result.target_completion_date || '')
+    const updateTargetDateMutation = useMutation({
+        mutationFn: (nextDate) => updateKhatmTargetDate(khatm.id, nextDate),
+        onSuccess: (result) => {
+            const nextDate = result?.target_completion_date ?? null
+            queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
+                prev ? { ...prev, target_completion_date: nextDate } : prev
+            )
+            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            setTargetDateInput(nextDate || '')
             setIsEditingTargetDate(false)
-            showToast(result.target_completion_date ? 'Target finish date saved' : 'Target finish date cleared')
-        } catch (error) {
+            showToast(nextDate ? 'Target finish date saved' : 'Target finish date cleared')
+        },
+        onError: (error, nextDate) => {
             console.error('Failed to update target finish date', error)
-            showToast('Failed to save target finish date', 'error')
-        } finally {
-            setSavingTargetDate(false)
-        }
-    }
+            showToast(
+                nextDate ? 'Failed to save target finish date' : 'Failed to clear target finish date',
+                'error'
+            )
+        },
+    })
 
-    const handleClearTargetDate = async () => {
-        if (!khatm?.id) return
-        setSavingTargetDate(true)
-        try {
-            await updateKhatmTargetDate(khatm.id, null)
-            setKhatm((prev) => ({
-                ...prev,
-                target_completion_date: null,
-            }))
-            setTargetDateInput('')
-            setIsEditingTargetDate(false)
-            showToast('Target finish date cleared')
-        } catch (error) {
-            console.error('Failed to clear target finish date', error)
-            showToast('Failed to clear target finish date', 'error')
-        } finally {
-            setSavingTargetDate(false)
-        }
-    }
+    const savingTargetDate = updateTargetDateMutation.isPending
 
-    const handleManualSubmit = async (e) => {
+    const handleSaveTargetDate = (e) => {
         e.preventDefault()
-        setManualLogLoading(true)
-        try {
-            const start = parseInt(manualStart, 10)
-            const end = parseInt(manualEnd, 10)
-            if (start > 0 && end > 0 && start <= 604 && end <= 604) {
-                const minPage = Math.min(start, end)
-                const maxPage = Math.max(start, end)
+        if (!khatm?.id) return
+        updateTargetDateMutation.mutate(targetDateInput.trim() || null)
+    }
 
-                // Parse date into full ISO format for Supabase
-                const [year, month, day] = manualDate.split('-')
-                const isoDate = new Date(year, month - 1, day, 12, 0, 0).toISOString()
+    const handleClearTargetDate = () => {
+        if (!khatm?.id) return
+        updateTargetDateMutation.mutate(null)
+    }
 
-                await logManualPageRangeRead(user.id, khatm.id, minPage, maxPage, isoDate)
+    const manualLogMutation = useMutation({
+        mutationFn: async ({ minPage, maxPage, isoDate }) => {
+            await logManualPageRangeRead(user.id, khatm.id, minPage, maxPage, isoDate)
 
-                // Fetch the updated history timeline to find the furthest page they have read
-                const historyData = await fetchReadingHistory(khatm.id)
-                if (historyData && historyData.length > 0) {
-                    // We want the highest page number achieved in this Khatm, regardless of what date it was logged
-                    const latestPage = Math.max(...historyData.map(entry => entry.page_number))
-                    const nextPage = Math.min(latestPage + 1, 604)
-                    const nextMapping = getPageMapping(nextPage)
+            // Fetch updated history into the shared cache to compute the furthest page read
+            const historyData = await queryClient.fetchQuery({
+                ...readingHistoryQueryOptions(khatm.id),
+                staleTime: 0,
+            })
 
-                    if (nextMapping) {
-                        await updateKhatmProgress(khatm.id, nextMapping.start.surah, nextMapping.start.ayah)
-                        // Trigger a local UI re-render so "Current Progress" updates immediately
-                        setKhatm(prev => ({
-                            ...prev,
-                            surah_number: nextMapping.start.surah,
-                            ayah_number: nextMapping.start.ayah
-                        }))
+            let nextBookmark = null
+            if (historyData && historyData.length > 0) {
+                const latestPage = Math.max(...historyData.map((entry) => entry.page_number))
+                const nextPage = Math.min(latestPage + 1, 604)
+                const nextMapping = getPageMapping(nextPage)
+
+                if (nextMapping) {
+                    await updateKhatmProgress(khatm.id, nextMapping.start.surah, nextMapping.start.ayah)
+                    nextBookmark = {
+                        surah_number: nextMapping.start.surah,
+                        ayah_number: nextMapping.start.ayah,
                     }
                 }
-
-                setHistoryRefreshTrigger(prev => prev + 1)
-
-                // Keep accordion open but reset inputs for rapid entry
-                setManualStart('')
-                setManualEnd('')
-                showToast(
-                    minPage === maxPage
-                        ? `Logged page ${minPage}`
-                        : `Logged pages ${minPage}–${maxPage}`
-                )
-            } else {
-                showToast('Enter valid page numbers between 1 and 604', 'error')
             }
-        } catch (err) {
-            console.error("Failed to log manually", err)
+
+            return { minPage, maxPage, nextBookmark }
+        },
+        onSuccess: ({ minPage, maxPage, nextBookmark }) => {
+            if (nextBookmark) {
+                queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
+                    prev ? { ...prev, ...nextBookmark } : prev
+                )
+            }
+            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            setManualStart('')
+            setManualEnd('')
+            showToast(
+                minPage === maxPage
+                    ? `Logged page ${minPage}`
+                    : `Logged pages ${minPage}–${maxPage}`
+            )
+        },
+        onError: (err) => {
+            console.error('Failed to log manually', err)
             showToast('Failed to save reading entry', 'error')
-        } finally {
-            setManualLogLoading(false)
+        },
+    })
+
+    const manualLogLoading = manualLogMutation.isPending
+
+    const handleManualSubmit = (e) => {
+        e.preventDefault()
+        const start = parseInt(manualStart, 10)
+        const end = parseInt(manualEnd, 10)
+        if (start > 0 && end > 0 && start <= 604 && end <= 604) {
+            const minPage = Math.min(start, end)
+            const maxPage = Math.max(start, end)
+            const [year, month, day] = manualDate.split('-')
+            const isoDate = new Date(year, month - 1, day, 12, 0, 0).toISOString()
+            manualLogMutation.mutate({ minPage, maxPage, isoDate })
+        } else {
+            showToast('Enter valid page numbers between 1 and 604', 'error')
         }
     }
 
-    const handleDeleteSession = async (session) => {
-        if (!khatm?.id || deletingSessionId) return
-        setDeletingSessionId(session.id)
-        try {
+    const deleteSessionMutation = useMutation({
+        mutationFn: async (session) => {
             const updatedBookmark = await deleteReadingHistoryEntries(khatm.id, session.pages)
-            setKhatm((prev) => ({
-                ...prev,
-                surah_number: updatedBookmark.surah_number,
-                ayah_number: updatedBookmark.ayah_number,
-            }))
-            setHistoryRefreshTrigger((prev) => prev + 1)
+            return { session, updatedBookmark }
+        },
+        onMutate: (session) => {
+            setDeletingSessionId(session.id)
+        },
+        onSuccess: ({ session, updatedBookmark }) => {
+            queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
+                prev
+                    ? {
+                        ...prev,
+                        surah_number: updatedBookmark.surah_number,
+                        ayah_number: updatedBookmark.ayah_number,
+                    }
+                    : prev
+            )
+            invalidateKhatmCaches(queryClient, {
+                userId: user.id,
+                khatmId: khatm.id,
+                includeHistory: true,
+            })
             showToast(
                 `Removed ${session.pages.length} logged ${session.pages.length === 1 ? 'page' : 'pages'}`
             )
-        } catch (err) {
+        },
+        onError: (err) => {
             console.error('Failed to delete reading session', err)
             showToast('Failed to remove reading entry', 'error')
-        } finally {
+        },
+        onSettled: () => {
             setDeletingSessionId(null)
-        }
+        },
+    })
+
+    const handleDeleteSession = (session) => {
+        if (!khatm?.id || deletingSessionId) return
+        deleteSessionMutation.mutate(session)
     }
 
     const currentJuz = useMemo(() => {
@@ -297,7 +310,7 @@ export const KhatmProgress = () => {
         return getJuzNumber(khatm.surah_number, khatm.ayah_number)
     }, [khatm])
 
-    if (loading) {
+    if (user && loading) {
         return (
             <div className="flex items-center justify-center h-full text-slate-500">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500 mr-3"></div>
@@ -369,7 +382,10 @@ export const KhatmProgress = () => {
                             {khatm.user_label || 'Add a label...'}
                         </p>
                         <button
-                            onClick={() => setIsEditingLabel(true)}
+                            onClick={() => {
+                                setEditLabelValue(khatm.user_label || '')
+                                setIsEditingLabel(true)
+                            }}
                             className="p-1.5 text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity focus:opacity-100 rounded-lg translate-y-[2px]"
                             title="Edit label"
                             aria-label="Edit label"
@@ -676,7 +692,7 @@ export const KhatmProgress = () => {
                         </div>
                     }
                 >
-                    <Histogram khatm={khatm} refreshTrigger={historyRefreshTrigger} />
+                    <Histogram khatm={khatm} />
                 </Suspense>
             </div>
 

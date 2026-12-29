@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Plus, X, Check } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { fetchKhatms, createKhatm } from '../lib/db'
+import { createKhatm } from '../lib/db'
+import { khatmsQueryOptions, queryKeys } from '../lib/queries'
 import {
     TOTAL_PAGES,
     getKhatmName,
@@ -15,39 +17,44 @@ import { calculateTargetPacing } from '../lib/pacing'
 export const Home = () => {
     const { user } = useAuth()
     const navigate = useNavigate()
-    const [activeKhatms, setActiveKhatms] = useState([])
-    const [completedKhatms, setCompletedKhatms] = useState([])
-    const [loading, setLoading] = useState(true)
-    const [isCreating, setIsCreating] = useState(false)
+    const queryClient = useQueryClient()
     const [newLabel, setNewLabel] = useState('')
     const [showCreateForm, setShowCreateForm] = useState(false)
 
-    useEffect(() => {
-        const loadKhatms = async () => {
-            if (user) {
-                const data = await fetchKhatms(user.id)
-                setActiveKhatms(data.filter(k => k.status === 'active'))
-                setCompletedKhatms(data.filter(k => k.status === 'completed'))
-            }
-            setLoading(false)
-        }
-        loadKhatms()
-    }, [user])
+    const { data: khatms = [], isLoading } = useQuery({
+        ...khatmsQueryOptions(user?.id),
+        enabled: Boolean(user?.id),
+    })
+
+    const activeKhatms = useMemo(
+        () => khatms.filter((k) => k.status === 'active'),
+        [khatms]
+    )
+    const completedKhatms = useMemo(
+        () => khatms.filter((k) => k.status === 'completed'),
+        [khatms]
+    )
+
+    const createKhatmMutation = useMutation({
+        mutationFn: (label) => createKhatm(user.id, label),
+        onSuccess: (newKhatm) => {
+            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            navigate(`/khatm/${newKhatm.id}`)
+        },
+        onError: (err) => {
+            console.error(err)
+        },
+    })
+
+    const isCreating = createKhatmMutation.isPending
 
     const handleCreateKhatm = async (e) => {
         e.preventDefault()
         if (!user) return
-        setIsCreating(true)
-        try {
-            const newKhatm = await createKhatm(user.id, newLabel.trim() || null)
-            navigate(`/khatm/${newKhatm.id}`)
-        } catch (err) {
-            console.error(err)
-            setIsCreating(false)
-        }
+        createKhatmMutation.mutate(newLabel.trim() || null)
     }
 
-    if (loading) {
+    if (user && isLoading) {
         return (
             <div className="flex items-center justify-center h-full text-slate-500">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500 mr-3"></div>

@@ -1,5 +1,7 @@
 import { lazy } from 'react'
 import { createHashRouter, RouterProvider } from 'react-router-dom'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { queryClient } from './lib/queryClient'
 import { AuthProvider } from './context/AuthContext'
 import { SettingsProvider } from './context/SettingsContext'
 import { ToastProvider } from './context/ToastContext'
@@ -27,13 +29,15 @@ const router = createHashRouter([
 
 function App() {
   return (
-    <AuthProvider>
-      <SettingsProvider>
-        <ToastProvider>
-          <RouterProvider router={router} />
-        </ToastProvider>
-      </SettingsProvider>
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <SettingsProvider>
+          <ToastProvider>
+            <RouterProvider router={router} />
+          </ToastProvider>
+        </SettingsProvider>
+      </AuthProvider>
+    </QueryClientProvider>
   )
 }
 
