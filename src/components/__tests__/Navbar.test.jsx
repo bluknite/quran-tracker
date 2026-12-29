@@ -137,5 +137,9 @@ describe('Navbar', () => {
         await user.click(screen.getByRole('button', { name: 'Dark' }))
         expect(document.documentElement.classList.contains('dark')).toBe(true)
         expect(localStorage.getItem('quran_tracker_theme')).toBe('dark')
+
+        const versionFooter = screen.getByTestId('app-version')
+        expect(versionFooter).toHaveTextContent(/Build.*·\s*[0-9a-f]{7}|dev/i)
+        expect(versionFooter).toHaveTextContent(/\d{4}-\d{2}-\d{2}/)
     })
 })

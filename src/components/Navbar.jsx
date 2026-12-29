@@ -164,6 +164,30 @@ export const Navbar = () => {
                                             </button>
                                         </div>
                                     )}
+
+                                    <div
+                                        data-testid="app-version"
+                                        className="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-700/70 flex items-center justify-between text-[11px] font-mono text-slate-400 dark:text-slate-500"
+                                    >
+                                        <span>
+                                            {(() => {
+                                                const version = import.meta.env.VITE_APP_VERSION
+                                                const buildNum = import.meta.env.VITE_APP_BUILD_NUMBER
+                                                const commit = import.meta.env.VITE_APP_COMMIT || 'dev'
+                                                const prefix =
+                                                    version && version !== '0.0.0'
+                                                        ? `v${version}`
+                                                        : buildNum
+                                                            ? `Build #${buildNum}`
+                                                            : 'Build'
+                                                const numSuffix = version && version !== '0.0.0' && buildNum ? ` #${buildNum}` : ''
+                                                return `${prefix}${numSuffix} · ${commit}`
+                                            })()}
+                                        </span>
+                                        {import.meta.env.VITE_APP_BUILD_DATE && (
+                                            <span>{import.meta.env.VITE_APP_BUILD_DATE}</span>
+                                        )}
+                                    </div>
                                 </div>
                             )}
                         </div>

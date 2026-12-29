@@ -1,10 +1,36 @@
+import { execSync } from 'node:child_process'
+import fs from 'node:fs'
+import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
+const pkg = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
+
+const getGitShortSha = () => {
+  if (process.env.GITHUB_SHA) {
+    return process.env.GITHUB_SHA.slice(0, 7)
+  }
+  try {
+    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
+  } catch {
+    return 'dev'
+  }
+}
+
+const appCommit = getGitShortSha()
+const appBuildNumber = process.env.GITHUB_RUN_NUMBER || ''
+const appBuildDate = new Date().toISOString().slice(0, 10)
+
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version || '0.0.0'),
+    'import.meta.env.VITE_APP_COMMIT': JSON.stringify(appCommit),
+    'import.meta.env.VITE_APP_BUILD_NUMBER': JSON.stringify(appBuildNumber),
+    'import.meta.env.VITE_APP_BUILD_DATE': JSON.stringify(appBuildDate),
+  },
   plugins: [
     react(),
     tailwindcss(),
