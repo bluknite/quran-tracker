@@ -104,8 +104,13 @@ describe('Home dashboard', () => {
         expect(screen.getByText('Surah 2:142')).toBeInTheDocument()
         expect(screen.getByText('Juz 2')).toBeInTheDocument()
 
-        expect(screen.getByText('Completed Khatms')).toBeInTheDocument()
+        const doneStartDate = new Date('2026-01-02T00:00:00.000Z').toLocaleDateString()
+        const doneEndDate = new Date('2026-01-30T00:00:00.000Z').toLocaleDateString()
+
+        expect(screen.getByText('Completed 1 Khatm')).toBeInTheDocument()
         expect(screen.getByText('Al-Faatiha')).toBeInTheDocument()
+        expect(screen.getByText(`${doneStartDate} - ${doneEndDate}`)).toBeInTheDocument()
+        expect(screen.queryByText('Completed')).not.toBeInTheDocument()
 
         // Active Khatm has a 1-click Resume Reading link; completed Khatm does not
         const resumeLinks = screen.getAllByRole('link', { name: /resume reading/i })
@@ -115,6 +120,52 @@ describe('Home dashboard', () => {
         // Card body still links to Khatm progress details
         expect(screen.getByRole('link', { name: /Al-Baqara/i })).toHaveAttribute('href', '/khatm/khatm-active')
         expect(screen.getByRole('link', { name: /Al-Faatiha/i })).toHaveAttribute('href', '/khatm/khatm-done')
+    })
+
+    it('pluralizes the completed Khatms title and renders slim cards with optional labels and date ranges', async () => {
+        mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+        fetchKhatmsMock.mockResolvedValue([
+            {
+                id: 'khatm-done-1',
+                khatm_number: 1, // Al-Faatiha
+                user_label: 'Ramadan 2025',
+                status: 'completed',
+                surah_number: 1,
+                ayah_number: 1,
+                created_at: '2025-03-01T00:00:00.000Z',
+                started_at: '2025-03-01T00:00:00.000Z',
+                last_read_at: '2025-03-30T00:00:00.000Z',
+                completed_at: '2025-03-30T00:00:00.000Z',
+            },
+            {
+                id: 'khatm-done-2',
+                khatm_number: 2, // Al-Baqara
+                user_label: null,
+                status: 'completed',
+                surah_number: 1,
+                ayah_number: 1,
+                created_at: '2025-04-01T00:00:00.000Z',
+                started_at: '2025-04-02T00:00:00.000Z',
+                last_read_at: '2025-05-15T00:00:00.000Z',
+                completed_at: '2025-05-15T00:00:00.000Z',
+            },
+        ])
+
+        renderHome()
+
+        expect(await screen.findByText('Completed 2 Khatms')).toBeInTheDocument()
+        expect(screen.getByText('(Ramadan 2025)')).toBeInTheDocument()
+        expect(
+            screen.getByText(
+                `${new Date('2025-03-01T00:00:00.000Z').toLocaleDateString()} - ${new Date('2025-03-30T00:00:00.000Z').toLocaleDateString()}`
+            )
+        ).toBeInTheDocument()
+        expect(
+            screen.getByText(
+                `${new Date('2025-04-02T00:00:00.000Z').toLocaleDateString()} - ${new Date('2025-05-15T00:00:00.000Z').toLocaleDateString()}`
+            )
+        ).toBeInTheDocument()
+        expect(screen.queryByText('Completed')).not.toBeInTheDocument()
     })
 
     it('navigates straight to the reader when clicking Resume Reading on an active Khatm card', async () => {

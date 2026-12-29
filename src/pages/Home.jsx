@@ -85,11 +85,23 @@ export const Home = () => {
         )
     }
 
-    // Helper to render a Khatm card
+    // Helper to render an active Khatm card
     const renderKhatmCard = (khatm) => {
         const surahName = getKhatmName(khatm.khatm_number)
-        const isActive = khatm.status === 'active'
         const readUrl = `/read?khatmId=${khatm.id}&surah=${khatm.surah_number}&ayah=${khatm.ayah_number}`
+        const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
+        const pagesRead = Math.max(0, currentPage - 1)
+        const pageProgressPercent = Math.min(100, Math.round((pagesRead / TOTAL_PAGES) * 100))
+
+        const ayahsRead = getCompletedAyahsCount(khatm.surah_number, khatm.ayah_number)
+        const ayahProgressPercent = Math.min(100, Math.round((ayahsRead / 6236) * 100))
+
+        const targetPacing = khatm.target_completion_date
+            ? calculateTargetPacing({
+                targetDate: khatm.target_completion_date,
+                pagesRemaining: Math.max(0, TOTAL_PAGES - pagesRead),
+            })
+            : null
 
         return (
             <div
@@ -97,7 +109,7 @@ export const Home = () => {
                 className="flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 transition-all hover:border-emerald-500/30 hover:shadow-lg hover:shadow-emerald-500/10 hover:-translate-y-1 relative overflow-hidden group"
             >
                 {/* Visual Flair */}
-                <div className={`absolute top-0 left-0 w-1 h-full ${isActive ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'}`}></div>
+                <div className="absolute top-0 left-0 w-1 h-full bg-emerald-500"></div>
 
                 <Link
                     to={`/khatm/${khatm.id}`}
@@ -108,11 +120,7 @@ export const Home = () => {
                             <span className="text-sm font-normal text-slate-400 dark:text-slate-500">{khatm.khatm_number}</span>
                             <span>{surahName}</span>
                         </h3>
-                        {isActive ? (
-                            <span className="text-xs px-2.5 py-1 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 rounded-md font-medium border border-emerald-200 dark:border-emerald-500/20">Active</span>
-                        ) : (
-                            <span className="text-xs px-2.5 py-1 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 rounded-md font-medium border border-slate-200 dark:border-slate-700">Completed</span>
-                        )}
+                        <span className="text-xs px-2.5 py-1 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 rounded-md font-medium border border-emerald-200 dark:border-emerald-500/20">Active</span>
                     </div>
 
                     {khatm.user_label && (
@@ -122,109 +130,114 @@ export const Home = () => {
                     )}
                     {!khatm.user_label && <div className="mb-4"></div>}
 
-                    {isActive && (() => {
-                        const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
-                        const pagesRead = Math.max(0, currentPage - 1)
-                        const pageProgressPercent = Math.min(100, Math.round((pagesRead / TOTAL_PAGES) * 100))
-
-                        const ayahsRead = getCompletedAyahsCount(khatm.surah_number, khatm.ayah_number)
-                        const ayahProgressPercent = Math.min(100, Math.round((ayahsRead / 6236) * 100))
-
-                        const targetPacing = khatm.target_completion_date
-                            ? calculateTargetPacing({
-                                targetDate: khatm.target_completion_date,
-                                pagesRemaining: Math.max(0, TOTAL_PAGES - pagesRead),
-                            })
-                            : null
-
-                        return (
-                            <div className="mb-2 mt-2 space-y-3">
-                                <div>
-                                    <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
-                                        <span>Page {pagesRead} / 604</span>
-                                        <span className="text-emerald-500">{pageProgressPercent}%</span>
-                                    </div>
-                                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                                        <div
-                                            className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
-                                            style={{ width: `${pageProgressPercent}%` }}
-                                        ></div>
-                                    </div>
-                                </div>
-                                <div>
-                                    <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
-                                        <span>Ayah {ayahsRead} / 6236</span>
-                                        <span className="text-amber-500">{ayahProgressPercent}%</span>
-                                    </div>
-                                    <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
-                                        <div
-                                            className="bg-amber-500 h-1.5 rounded-full transition-all duration-500"
-                                            style={{ width: `${ayahProgressPercent}%` }}
-                                        ></div>
-                                    </div>
-                                </div>
-                                {targetPacing && (
-                                    <div
-                                        className={`flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg border ${
-                                            targetPacing.isPastDue
-                                                ? 'bg-rose-50/70 dark:bg-rose-500/10 border-rose-200/70 dark:border-rose-500/20 text-rose-700 dark:text-rose-300'
-                                                : 'bg-emerald-50/60 dark:bg-emerald-500/10 border-emerald-200/60 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                                        }`}
-                                    >
-                                        <span className="font-medium">
-                                            {targetPacing.isPastDue
-                                                ? `Goal passed (${targetPacing.formattedTargetDate})`
-                                                : `Goal: ${targetPacing.formattedTargetDate}`}
-                                        </span>
-                                        {!targetPacing.isPastDue && targetPacing.requiredPagesLabel && (
-                                            <span className="font-semibold">
-                                                {targetPacing.requiredPagesLabel} p/day
-                                            </span>
-                                        )}
-                                    </div>
-                                )}
+                    <div className="mb-2 mt-2 space-y-3">
+                        <div>
+                            <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+                                <span>Page {pagesRead} / 604</span>
+                                <span className="text-emerald-500">{pageProgressPercent}%</span>
                             </div>
-                        )
-                    })()}
-
-                    <div className="flex justify-between items-end mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50">
-                        {isActive ? (
-                            <>
-                                <div className="text-sm text-slate-600 dark:text-slate-300">
-                                    <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Current Progress</span>
-                                    <div className="flex items-center gap-2">
-                                        <span className="font-semibold">Surah {khatm.surah_number}:{khatm.ayah_number}</span>
-                                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">Juz {getJuzNumber(khatm.surah_number, khatm.ayah_number)}</span>
-                                    </div>
-                                </div>
-                                <div className="text-right">
-                                    <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Last Read</span>
-                                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                                        {new Date(khatm.last_read_at || khatm.created_at).toLocaleDateString()}
+                            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                                <div
+                                    className="bg-emerald-500 h-1.5 rounded-full transition-all duration-500"
+                                    style={{ width: `${pageProgressPercent}%` }}
+                                ></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div className="flex justify-between text-[10px] uppercase tracking-wider text-slate-400 mb-1.5 font-semibold">
+                                <span>Ayah {ayahsRead} / 6236</span>
+                                <span className="text-amber-500">{ayahProgressPercent}%</span>
+                            </div>
+                            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                                <div
+                                    className="bg-amber-500 h-1.5 rounded-full transition-all duration-500"
+                                    style={{ width: `${ayahProgressPercent}%` }}
+                                ></div>
+                            </div>
+                        </div>
+                        {targetPacing && (
+                            <div
+                                className={`flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg border ${
+                                    targetPacing.isPastDue
+                                        ? 'bg-rose-50/70 dark:bg-rose-500/10 border-rose-200/70 dark:border-rose-500/20 text-rose-700 dark:text-rose-300'
+                                        : 'bg-emerald-50/60 dark:bg-emerald-500/10 border-emerald-200/60 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                            >
+                                <span className="font-medium">
+                                    {targetPacing.isPastDue
+                                        ? `Goal passed (${targetPacing.formattedTargetDate})`
+                                        : `Goal: ${targetPacing.formattedTargetDate}`}
+                                </span>
+                                {!targetPacing.isPastDue && targetPacing.requiredPagesLabel && (
+                                    <span className="font-semibold">
+                                        {targetPacing.requiredPagesLabel} p/day
                                     </span>
-                                </div>
-                            </>
-                        ) : (
-                            <div className="w-full text-xs text-slate-400 flex justify-between">
-                                <span>Started: {new Date(khatm.started_at).toLocaleDateString()}</span>
-                                <span>Finished: {new Date(khatm.completed_at).toLocaleDateString()}</span>
+                                )}
                             </div>
                         )}
                     </div>
+
+                    <div className="flex justify-between items-end mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50">
+                        <div className="text-sm text-slate-600 dark:text-slate-300">
+                            <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Current Progress</span>
+                            <div className="flex items-center gap-2">
+                                <span className="font-semibold">Surah {khatm.surah_number}:{khatm.ayah_number}</span>
+                                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">Juz {getJuzNumber(khatm.surah_number, khatm.ayah_number)}</span>
+                            </div>
+                        </div>
+                        <div className="text-right">
+                            <span className="block text-[10px] uppercase tracking-wider text-slate-400 mb-0.5">Last Read</span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                                {new Date(khatm.last_read_at || khatm.created_at).toLocaleDateString()}
+                            </span>
+                        </div>
+                    </div>
                 </Link>
 
-                {isActive && (
-                    <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50">
-                        <Link
-                            to={readUrl}
-                            className="inline-flex w-full justify-center items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl text-white bg-emerald-500 hover:bg-emerald-600 shadow-sm shadow-emerald-500/20 transition-all hover:shadow-emerald-500/40"
-                        >
-                            <span>Resume Reading</span>
-                            <span aria-hidden="true">→</span>
-                        </Link>
-                    </div>
-                )}
+                <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/50">
+                    <Link
+                        to={readUrl}
+                        className="inline-flex w-full justify-center items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl text-white bg-emerald-500 hover:bg-emerald-600 shadow-sm shadow-emerald-500/20 transition-all hover:shadow-emerald-500/40"
+                    >
+                        <span>Resume Reading</span>
+                        <span aria-hidden="true">→</span>
+                    </Link>
+                </div>
             </div>
+        )
+    }
+
+    // Helper to render a slim completed Khatm card
+    const renderCompletedKhatmCard = (khatm) => {
+        const surahName = getKhatmName(khatm.khatm_number)
+        const startDate = new Date(khatm.started_at).toLocaleDateString()
+        const endDate = new Date(khatm.completed_at).toLocaleDateString()
+
+        return (
+            <Link
+                key={khatm.id}
+                to={`/khatm/${khatm.id}`}
+                className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 transition-all hover:border-emerald-500/30 hover:shadow-md hover:shadow-emerald-500/10 hover:-translate-y-0.5 relative overflow-hidden group"
+            >
+                {/* Visual Flair */}
+                <div className="absolute top-0 left-0 w-1 h-full bg-slate-300 dark:bg-slate-700"></div>
+
+                <div className="min-w-0 pl-1">
+                    <h3 className="font-semibold text-base text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors flex items-center gap-1.5 truncate">
+                        <span className="text-xs font-normal text-slate-400 dark:text-slate-500">{khatm.khatm_number}</span>
+                        <span className="truncate">{surahName}</span>
+                    </h3>
+                    {khatm.user_label && (
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            ({khatm.user_label})
+                        </p>
+                    )}
+                </div>
+
+                <span className="text-xs text-slate-400 dark:text-slate-500 shrink-0 tabular-nums">
+                    {startDate} - {endDate}
+                </span>
+            </Link>
         )
     }
 
@@ -321,12 +334,12 @@ export const Home = () => {
             {/* Completed Khatms Grid */}
             {completedKhatms.length > 0 && (
                 <div className="w-full pt-8 border-t border-slate-200 dark:border-slate-800">
-                    <h2 className="text-xl font-bold mb-6 text-slate-400 dark:text-slate-500 tracking-tight px-2 flex items-center gap-2">
+                    <h2 className="text-xl font-bold mb-4 text-slate-400 dark:text-slate-500 tracking-tight px-2 flex items-center gap-2">
                         <Check className="w-5 h-5" aria-hidden="true" />
-                        Completed Khatms
+                        Completed {completedKhatms.length} {completedKhatms.length === 1 ? 'Khatm' : 'Khatms'}
                     </h2>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 opacity-80 hover:opacity-100 transition-opacity">
-                        {completedKhatms.map(renderKhatmCard)}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 opacity-85 hover:opacity-100 transition-opacity">
+                        {completedKhatms.map(renderCompletedKhatmCard)}
                     </div>
                 </div>
             )}
