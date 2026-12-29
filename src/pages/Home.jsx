@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { BookOpen, Plus, X, Check } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { fetchKhatms, createKhatm } from '../lib/db'
 import {
@@ -70,7 +71,7 @@ export const Home = () => {
                     to="/read"
                     className="px-8 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium rounded-full shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-2 group"
                 >
-                    <svg className="w-5 h-5 opacity-70 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+                    <BookOpen className="w-5 h-5 opacity-70 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
                     Just Read Anonymously
                 </Link>
             </div>
@@ -263,7 +264,7 @@ export const Home = () => {
                             onClick={() => setShowCreateForm(true)}
                             className="px-8 py-3.5 bg-white dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-500 font-medium rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 w-full sm:w-auto"
                         >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
+                            <Plus className="w-5 h-5" aria-hidden="true" />
                             Start New Khatm
                         </button>
 
@@ -271,7 +272,7 @@ export const Home = () => {
                             to="/read"
                             className="px-8 py-3.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium rounded-2xl transition-all flex items-center justify-center gap-2 w-full sm:w-auto"
                         >
-                            <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+                            <BookOpen className="w-5 h-5 opacity-70" aria-hidden="true" />
                             Just Read
                         </Link>
                     </div>
@@ -287,7 +288,7 @@ export const Home = () => {
                                 }}
                                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                             >
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                                <X className="w-6 h-6" aria-hidden="true" />
                             </button>
                         </div>
                         <form onSubmit={handleCreateKhatm} className="flex flex-col sm:flex-row gap-4">
@@ -314,7 +315,7 @@ export const Home = () => {
             {completedKhatms.length > 0 && (
                 <div className="w-full pt-8 border-t border-slate-200 dark:border-slate-800">
                     <h2 className="text-xl font-bold mb-6 text-slate-400 dark:text-slate-500 tracking-tight px-2 flex items-center gap-2">
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
+                        <Check className="w-5 h-5" aria-hidden="true" />
                         Completed Khatms
                     </h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 opacity-80 hover:opacity-100 transition-opacity">

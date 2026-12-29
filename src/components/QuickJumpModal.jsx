@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
+import { X } from 'lucide-react'
 import {
     TOTAL_PAGES,
     getAllSurahs,
@@ -145,9 +146,7 @@ export const QuickJumpModal = ({
                         aria-label="Close quick jump"
                         className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-                        </svg>
+                        <X className="w-5 h-5" aria-hidden="true" />
                     </button>
                 </div>
 

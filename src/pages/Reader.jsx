@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
+import { ChevronDown, Maximize2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { useToast } from '../context/ToastContext'
@@ -410,9 +411,7 @@ export const Reader = () => {
                             <span className="text-slate-500 dark:text-slate-400 font-medium text-[10px] sm:text-xs leading-none">
                                 Juz <strong className="text-amber-600 dark:text-amber-400 font-bold">{currentJuz}</strong>
                             </span>
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20" className="w-3.5 h-3.5 text-emerald-500 shrink-0">
-                                <path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M6 8l4 4 4-4" />
-                            </svg>
+                            <ChevronDown className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
                         </button>
                     </div>
                 </div>,
@@ -472,9 +471,7 @@ export const Reader = () => {
                                 aria-label="Enter focus mode"
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-300 bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-700 transition-colors"
                             >
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.75} stroke="currentColor" className="w-3.5 h-3.5">
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
-                                </svg>
+                                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Focus</span>
                             </button>
                         </div>

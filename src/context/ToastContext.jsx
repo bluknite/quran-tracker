@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react'
+import { X } from 'lucide-react'
 
 const noop = () => {}
 
@@ -78,9 +79,7 @@ export const ToastProvider = ({ children }) => {
                                     aria-label="Dismiss notification"
                                     className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-0.5"
                                 >
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-                                    </svg>
+                                    <X className="w-4 h-4" aria-hidden="true" />
                                 </button>
                             </div>
                         )

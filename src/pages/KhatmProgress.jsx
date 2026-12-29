@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo, lazy, Suspense } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
+import { Check, X, Pencil, ChevronDown } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import {
@@ -348,7 +349,7 @@ export const KhatmProgress = () => {
                             className="p-1.5 text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10 rounded-lg transition-colors disabled:opacity-50"
                             title="Save label"
                         >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
+                            <Check className="w-5 h-5" aria-hidden="true" />
                         </button>
                         <button
                             onClick={() => {
@@ -359,7 +360,7 @@ export const KhatmProgress = () => {
                             className="p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-50"
                             title="Cancel"
                         >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                            <X className="w-5 h-5" aria-hidden="true" />
                         </button>
                     </div>
                 ) : (
@@ -373,7 +374,7 @@ export const KhatmProgress = () => {
                             title="Edit label"
                             aria-label="Edit label"
                         >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                            <Pencil className="w-4 h-4" aria-hidden="true" />
                         </button>
                     </div>
                 )}
@@ -636,7 +637,7 @@ export const KhatmProgress = () => {
                             onClick={() => setShowManualEntry(!showManualEntry)}
                             className="text-sm font-medium text-slate-500 hover:text-emerald-500 dark:text-slate-400 dark:hover:text-emerald-400 transition-colors flex items-center justify-center gap-1 w-full"
                         >
-                            <svg className={`w-4 h-4 transition-transform ${showManualEntry ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                            <ChevronDown className={`w-4 h-4 transition-transform ${showManualEntry ? 'rotate-180' : ''}`} aria-hidden="true" />
                             Log Previous Reading
                         </button>
 
@@ -690,14 +691,10 @@ export const KhatmProgress = () => {
                     <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                         Recent Activity
                     </span>
-                    <svg
+                    <ChevronDown
                         className={`w-4 h-4 text-slate-400 transition-transform ${showRecentActivity ? 'rotate-180' : ''}`}
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                    >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                    </svg>
+                        aria-hidden="true"
+                    />
                 </button>
 
                 {showRecentActivity && (
