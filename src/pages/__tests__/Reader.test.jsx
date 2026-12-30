@@ -421,15 +421,24 @@ describe('Reader page', () => {
         expect(root).toHaveAttribute('data-focus-mode', 'false')
         expect(screen.getByRole('button', { name: /next/i })).toBeInTheDocument()
 
-        // Enter via Focus button -> hides bottom bar and shows Exit Focus pill
+        // Enter via Focus button -> hides bottom bar, fills viewport, vertically centers page with clearance, and shows Exit Focus pill
         await user.click(screen.getByRole('button', { name: /enter focus mode/i }))
         expect(root).toHaveAttribute('data-focus-mode', 'true')
+        expect(root.className).toContain('fixed')
+        expect(root.className).toContain('inset-0')
+        expect(root.className).toContain('h-dvh')
+        const focusViewport = screen.getByRole('img', { name: 'Quran Page 22' }).parentElement
+        expect(focusViewport.className).toContain('items-center')
+        expect(focusViewport.className).toContain('pt-[calc(3.25rem+env(safe-area-inset-top))]')
+        expect(focusViewport.className).toContain('pb-[calc(3.25rem+env(safe-area-inset-bottom))]')
         expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument()
         expect(screen.getByRole('button', { name: /exit focus mode/i })).toBeInTheDocument()
 
-        // Exit via Escape key
+        // Exit via Escape key -> restores standard scrollable layout
         await user.keyboard('{Escape}')
         expect(root).toHaveAttribute('data-focus-mode', 'false')
+        expect(root.className).not.toContain('fixed')
+        expect(focusViewport.className).not.toContain('items-center')
         expect(screen.getByRole('button', { name: /next/i })).toBeInTheDocument()
 
         // Tap page image to enter Focus Mode, then click Exit Focus button

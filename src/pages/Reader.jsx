@@ -402,7 +402,9 @@ export const Reader = () => {
         <div
             data-reader-theme={readerTheme}
             data-focus-mode={isFocusMode ? 'true' : 'false'}
-            className={`flex flex-col h-full w-full overflow-hidden transition-colors duration-300 ${activeTheme.containerClass}`}
+            className={`flex flex-col w-full overflow-hidden transition-colors duration-300 ${activeTheme.containerClass} ${
+                isFocusMode ? 'fixed inset-0 z-40 h-dvh' : 'h-full'
+            }`}
         >
 
             {/* Center Display Header Portaled to Navbar (Surah Title & Info) */}
@@ -509,7 +511,7 @@ export const Reader = () => {
                     type="button"
                     onClick={() => setIsFocusMode(false)}
                     aria-label="Exit focus mode"
-                    className="fixed top-3 right-3 z-50 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/75 text-white hover:bg-slate-900 backdrop-blur-md shadow-md transition-opacity"
+                    className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-50 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/75 text-white hover:bg-slate-900 backdrop-blur-md shadow-md transition-opacity"
                 >
                     Exit Focus
                 </button>
@@ -517,7 +519,11 @@ export const Reader = () => {
 
             {/* Reader Container (Scrollable Region) */}
             <div
-                className="flex-1 w-full overflow-y-auto flex justify-center custom-scrollbar relative"
+                className={`flex-1 min-h-0 w-full flex justify-center custom-scrollbar relative ${
+                    isFocusMode
+                        ? 'items-center overflow-hidden pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
+                        : 'overflow-y-auto'
+                }`}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
@@ -527,7 +533,7 @@ export const Reader = () => {
                     alt={`Quran Page ${currentPage}`}
                     onClick={handlePageTap}
                     className={`max-h-full w-full max-w-5xl object-contain cursor-pointer transition-[filter] duration-300 ${
-                        isFocusMode ? 'py-2' : 'pt-4 pb-28'
+                        isFocusMode ? '' : 'pt-4 pb-28'
                     } ${activeTheme.imageClass}`}
                 />
             </div>
