@@ -1,18 +1,27 @@
 import quranMeta from '../data/quran-meta.json'
-import pageMapping from '../data/page-verse-mapping.json'
+import pageMappingJson from '../data/page-verse-mapping.json'
+import type {
+    JuzInfo,
+    JuzPageBounds,
+    PageMapping,
+    SurahMeta,
+    SurahWithStartPage,
+    VerseRef,
+} from '../types/quran'
 
 export const TOTAL_PAGES = 604
 export const TOTAL_AYAHS = 6236
 export const TOTAL_SURAHS = 114
 export const TOTAL_JUZS = 30
 
-const surahRefs = quranMeta.data.surahs.references
-const juzRefs = quranMeta.data.juzs.references
+const surahRefs: SurahMeta[] = quranMeta.data.surahs.references
+const juzRefs: VerseRef[] = quranMeta.data.juzs.references
+const pageMapping = pageMappingJson as Record<string, PageMapping>
 
 /**
  * Looks up Surah metadata by 1-based Surah number (1–114).
  */
-export const getSurahByNumber = (surahNumber) => {
+export const getSurahByNumber = (surahNumber: number | null | undefined): SurahMeta | null => {
     if (!surahNumber || surahNumber < 1 || surahNumber > surahRefs.length) return null
     return surahRefs[surahNumber - 1] || null
 }
@@ -20,7 +29,7 @@ export const getSurahByNumber = (surahNumber) => {
 /**
  * Returns the Surah name assigned to a Khatm cycle, looping every 114 Khatms.
  */
-export const getKhatmName = (khatmNumber) => {
+export const getKhatmName = (khatmNumber: number): string => {
     const surahIndex = ((khatmNumber - 1) % TOTAL_SURAHS) + 1
     const surah = getSurahByNumber(surahIndex)
     return surah ? surah.englishName : `Khatm ${khatmNumber}`
@@ -29,7 +38,7 @@ export const getKhatmName = (khatmNumber) => {
 /**
  * Returns total cumulative Ayahs completed strictly before (surahNumber, ayahNumber).
  */
-export const getCompletedAyahsCount = (surahNumber, ayahNumber) => {
+export const getCompletedAyahsCount = (surahNumber: number, ayahNumber: number): number => {
     let total = 0
     for (let i = 0; i < surahNumber - 1 && i < surahRefs.length; i++) {
         total += surahRefs[i].numberOfAyahs
@@ -41,7 +50,7 @@ export const getCompletedAyahsCount = (surahNumber, ayahNumber) => {
 /**
  * Returns the 1-based Juz number (1–30) containing (surahNumber, ayahNumber).
  */
-export const getJuzNumber = (surahNumber, ayahNumber) => {
+export const getJuzNumber = (surahNumber: number, ayahNumber: number): number => {
     let juz = 1
     for (let i = 0; i < juzRefs.length; i++) {
         const ref = juzRefs[i]
@@ -60,7 +69,7 @@ export const getJuzNumber = (surahNumber, ayahNumber) => {
 /**
  * Returns the 1-based Madani Mushaf page number (1–604) containing (surah, ayah).
  */
-export const getPageNumber = (surah, ayah) => {
+export const getPageNumber = (surah: number, ayah: number): number => {
     for (const [pageNumStr, data] of Object.entries(pageMapping)) {
         if (
             (surah > data.start.surah || (surah === data.start.surah && ayah >= data.start.ayah)) &&
@@ -75,14 +84,14 @@ export const getPageNumber = (surah, ayah) => {
 /**
  * Returns the start/end Surah & Ayah boundaries for a given page number (1–604).
  */
-export const getPageMapping = (pageNumber) => {
+export const getPageMapping = (pageNumber: number | string): PageMapping | null => {
     return pageMapping[String(pageNumber)] || null
 }
 
 /**
  * Computes the starting page, ending page, and total pages for a 1-based Juz (1–30).
  */
-export const getJuzPageBounds = (juzNumber) => {
+export const getJuzPageBounds = (juzNumber: number): JuzPageBounds => {
     const activeRef = juzRefs[juzNumber - 1]
     if (!activeRef) {
         return { startPage: 1, endPage: TOTAL_PAGES, totalPages: TOTAL_PAGES }
@@ -110,11 +119,11 @@ export const getJuzPageBounds = (juzNumber) => {
     }
 }
 
-let cachedSurahs = null
+let cachedSurahs: SurahWithStartPage[] | null = null
 /**
  * Returns all 114 Surahs enriched with their starting Madani Mushaf page number.
  */
-export const getAllSurahs = () => {
+export const getAllSurahs = (): SurahWithStartPage[] => {
     if (!cachedSurahs) {
         cachedSurahs = surahRefs.map((surah) => ({
             ...surah,
@@ -124,11 +133,11 @@ export const getAllSurahs = () => {
     return cachedSurahs
 }
 
-let cachedJuzs = null
+let cachedJuzs: JuzInfo[] | null = null
 /**
  * Returns all 30 Juzs enriched with starting Surah metadata and page bounds.
  */
-export const getAllJuzs = () => {
+export const getAllJuzs = (): JuzInfo[] => {
     if (!cachedJuzs) {
         cachedJuzs = juzRefs.map((ref, idx) => {
             const number = idx + 1

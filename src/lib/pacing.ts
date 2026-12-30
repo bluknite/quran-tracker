@@ -1,9 +1,26 @@
+import type {
+    CompletedTargetOutcome,
+    CompletedTargetSummary,
+    TargetPacing,
+    TargetPacingStatus,
+} from '../types/quran'
+
 const MS_PER_DAY = 86400000
+
+export type DateInput = Date | string | number | null | undefined
+
+export interface CalculateTargetPacingInput {
+    targetDate: DateInput
+    pagesRemaining: number
+    minActivePace?: number | null
+    maxActivePace?: number | null
+    now?: Date | string | number
+}
 
 /**
  * Returns local calendar date formatted as YYYY-MM-DD.
  */
-export const getLocalDateString = (dateInput = new Date()) => {
+export const getLocalDateString = (dateInput: Date | string | number = new Date()): string | null => {
     const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
     if (Number.isNaN(d.getTime())) return null
     const year = d.getFullYear()
@@ -15,7 +32,7 @@ export const getLocalDateString = (dateInput = new Date()) => {
 /**
  * Normalizes a date-only string (YYYY-MM-DD) or ISO timestamp into YYYY-MM-DD.
  */
-export const normalizeDateOnly = (dateInput) => {
+export const normalizeDateOnly = (dateInput: DateInput): string | null => {
     if (!dateInput) return null
     if (typeof dateInput === 'string') {
         const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateInput.trim())
@@ -40,7 +57,7 @@ export const normalizeDateOnly = (dateInput) => {
 /**
  * Converts a YYYY-MM-DD string into a DST-safe integer UTC day index.
  */
-export const dateStringToDayIndex = (dateStr) => {
+export const dateStringToDayIndex = (dateStr: DateInput): number | null => {
     const normalized = normalizeDateOnly(dateStr)
     if (!normalized) return null
     const [year, month, day] = normalized.split('-').map(Number)
@@ -51,7 +68,7 @@ export const dateStringToDayIndex = (dateStr) => {
  * Formats a YYYY-MM-DD string as a readable local date (e.g. "Apr 15, 2026")
  * without UTC-midnight off-by-one timezone shifts.
  */
-export const formatTargetDate = (dateStr) => {
+export const formatTargetDate = (dateStr: DateInput): string | null => {
     const normalized = normalizeDateOnly(dateStr)
     if (!normalized) return null
     const [year, month, day] = normalized.split('-').map(Number)
@@ -66,7 +83,7 @@ export const formatTargetDate = (dateStr) => {
 /**
  * Formats a daily page pace cleanly ("20" for whole numbers, "20.1" otherwise).
  */
-export const formatPagesPerDay = (pagesPerDay) => {
+export const formatPagesPerDay = (pagesPerDay: number | null | undefined): string => {
     if (pagesPerDay == null || !Number.isFinite(pagesPerDay) || pagesPerDay <= 0) {
         return '0'
     }
@@ -84,7 +101,7 @@ export const calculateTargetPacing = ({
     minActivePace = null,
     maxActivePace = null,
     now = new Date(),
-}) => {
+}: CalculateTargetPacingInput): TargetPacing | null => {
     const normalizedTarget = normalizeDateOnly(targetDate)
     if (!normalizedTarget) return null
 
@@ -112,8 +129,8 @@ export const calculateTargetPacing = ({
         Number.isFinite(parsedMaxPace) &&
         parsedMaxPace > 0
 
-    let status = 'planned'
-    let paceGap = null
+    let status: TargetPacingStatus = 'planned'
+    let paceGap: number | null = null
 
     if (remaining === 0) {
         status = 'completed'
@@ -149,7 +166,10 @@ export const calculateTargetPacing = ({
 /**
  * Summarizes how a completed Khatm finished relative to its target completion date.
  */
-export const calculateCompletedTargetSummary = (targetDate, completedAt) => {
+export const calculateCompletedTargetSummary = (
+    targetDate: DateInput,
+    completedAt: DateInput
+): CompletedTargetSummary | null => {
     const normalizedTarget = normalizeDateOnly(targetDate)
     if (!normalizedTarget || !completedAt) return null
 
@@ -159,7 +179,7 @@ export const calculateCompletedTargetSummary = (targetDate, completedAt) => {
     if (targetIdx === null || completedIdx === null) return null
 
     const diffDays = targetIdx - completedIdx
-    let outcome = 'on-time'
+    let outcome: CompletedTargetOutcome = 'on-time'
     if (diffDays > 0) outcome = 'early'
     else if (diffDays < 0) outcome = 'late'
 

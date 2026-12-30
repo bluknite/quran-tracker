@@ -1,27 +1,43 @@
 import { supabase } from './supabase'
 import { getPageMapping } from './quran'
 import { normalizeDateOnly } from './pacing'
+import type {
+    BookmarkPosition,
+    Khatm,
+    ReadingHistoryRow,
+    TargetDateUpdateResult,
+} from '../types/quran'
 
 const LOCAL_TARGET_DATES_KEY = 'quran_tracker_khatm_targets'
 
-const readLocalTargetDates = () => {
+interface RawKhatmRow extends Omit<Khatm, 'started_at' | 'last_read_at' | 'target_completion_date'> {
+    reading_history?: Array<{ read_at: string }>
+    target_completion_date?: string | null
+}
+
+interface SupabaseLikeError {
+    code?: string | null
+    message?: string | null
+}
+
+const readLocalTargetDates = (): Record<string, string> => {
     try {
         const raw = localStorage.getItem(LOCAL_TARGET_DATES_KEY)
         if (!raw) return {}
-        const parsed = JSON.parse(raw)
-        return parsed && typeof parsed === 'object' ? parsed : {}
+        const parsed: unknown = JSON.parse(raw)
+        return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
     } catch {
         return {}
     }
 }
 
-const getLocalTargetDate = (khatmId) => {
+const getLocalTargetDate = (khatmId: string | null | undefined): string | null => {
     if (!khatmId) return null
     const map = readLocalTargetDates()
     return normalizeDateOnly(map[khatmId]) || null
 }
 
-const setLocalTargetDate = (khatmId, targetDate) => {
+const setLocalTargetDate = (khatmId: string | null | undefined, targetDate: string | null): void => {
     if (!khatmId) return
     try {
         const map = readLocalTargetDates()
@@ -36,7 +52,7 @@ const setLocalTargetDate = (khatmId, targetDate) => {
     }
 }
 
-const resolveTargetCompletionDate = (row) => {
+const resolveTargetCompletionDate = (row: RawKhatmRow | null | undefined): string | null => {
     if (!row) return null
     if (Object.prototype.hasOwnProperty.call(row, 'target_completion_date')) {
         return normalizeDateOnly(row.target_completion_date)
@@ -44,7 +60,7 @@ const resolveTargetCompletionDate = (row) => {
     return getLocalTargetDate(row.id)
 }
 
-const isMissingTargetColumnError = (error) => {
+const isMissingTargetColumnError = (error: SupabaseLikeError | null | undefined): boolean => {
     if (!error) return false
     const code = String(error.code || '')
     const message = String(error.message || '')
@@ -57,10 +73,8 @@ const isMissingTargetColumnError = (error) => {
 
 /**
  * Fetches all Khatms for a given user.
- * @param {string} userId - The unique identifier of the user
- * @returns {Promise<Array<{ id: string, khatm_number: number, user_label: string, status: string, surah_number: number, ayah_number: number, created_at: string, completed_at: string, target_completion_date: string | null }>>}
  */
-export const fetchKhatms = async (userId) => {
+export const fetchKhatms = async (userId: string | null | undefined): Promise<Khatm[]> => {
     if (!userId) return []
 
     const { data, error } = await supabase
@@ -79,21 +93,22 @@ export const fetchKhatms = async (userId) => {
     if (!data) return []
 
     // Map through the results to assign unified last_read_at and started_at dates
-    const sortedKhatms = data.map(khatm => {
+    const sortedKhatms: Khatm[] = (data as RawKhatmRow[]).map((khatm) => {
         let lastReadDate = khatm.created_at // Fallback
         let startReadDate = khatm.created_at // Fallback
 
         if (khatm.reading_history && khatm.reading_history.length > 0) {
-            const timestamps = khatm.reading_history.map(entry => new Date(entry.read_at).getTime())
+            const timestamps = khatm.reading_history.map((entry) => new Date(entry.read_at).getTime())
             lastReadDate = new Date(Math.max(...timestamps)).toISOString()
             startReadDate = new Date(Math.min(...timestamps)).toISOString()
         }
 
-        // Remove the joined array so we don't bloat the frontend state
-        delete khatm.reading_history
+        // Omit the joined array so we don't bloat the frontend state
+        const { reading_history: _readingHistory, ...khatmFields } = khatm
+        void _readingHistory
 
         return {
-            ...khatm,
+            ...khatmFields,
             last_read_at: lastReadDate,
             started_at: startReadDate,
             target_completion_date: resolveTargetCompletionDate(khatm),
@@ -101,19 +116,23 @@ export const fetchKhatms = async (userId) => {
     })
 
     // Sort the final array by last_read_at descending
-    sortedKhatms.sort((a, b) => new Date(b.last_read_at) - new Date(a.last_read_at))
+    sortedKhatms.sort(
+        (a, b) =>
+            new Date(b.last_read_at || b.created_at).getTime() -
+            new Date(a.last_read_at || a.created_at).getTime()
+    )
 
     return sortedKhatms
 }
 
 /**
  * Creates a new Khatm for the user.
- * @param {string} userId - The unique identifier of the user
- * @param {string} [userLabel] - Optional user-specified descriptive name
- * @returns {Promise<{ id: string }>} Resulting Khatm object
  */
-export const createKhatm = async (userId, userLabel = null) => {
-    if (!userId) throw new Error("Missing userId")
+export const createKhatm = async (
+    userId: string,
+    userLabel: string | null = null
+): Promise<{ id: string }> => {
+    if (!userId) throw new Error('Missing userId')
 
     // Determine the next khatm_number for this user
     const { count, error: countError } = await supabase
@@ -133,20 +152,19 @@ export const createKhatm = async (userId, userLabel = null) => {
             user_label: userLabel,
             status: 'active',
             surah_number: 1,
-            ayah_number: 1
+            ayah_number: 1,
         }])
         .select('id')
         .single()
 
     if (error) throw error
-    return data
+    return data as { id: string }
 }
 
 /**
  * Fetches a specific Khatm by ID.
- * @param {string} khatmId - The unique identifier of the Khatm
  */
-export const getKhatm = async (khatmId) => {
+export const getKhatm = async (khatmId: string | null | undefined): Promise<Khatm | null> => {
     if (!khatmId) return null
 
     const { data, error } = await supabase
@@ -161,32 +179,38 @@ export const getKhatm = async (khatmId) => {
 
     if (!data) return null
 
-    let startReadDate = data.created_at
-    if (data.reading_history && data.reading_history.length > 0) {
-        const timestamps = data.reading_history.map(entry => new Date(entry.read_at).getTime())
+    const rawRow = data as RawKhatmRow
+    let startReadDate = rawRow.created_at
+    if (rawRow.reading_history && rawRow.reading_history.length > 0) {
+        const timestamps = rawRow.reading_history.map((entry) => new Date(entry.read_at).getTime())
         startReadDate = new Date(Math.min(...timestamps)).toISOString()
     }
-    delete data.reading_history
-    data.started_at = startReadDate
-    data.target_completion_date = resolveTargetCompletionDate(data)
 
-    return data
+    const { reading_history: _readingHistory, ...khatmFields } = rawRow
+    void _readingHistory
+
+    return {
+        ...khatmFields,
+        started_at: startReadDate,
+        target_completion_date: resolveTargetCompletionDate(rawRow),
+    }
 }
 
 /**
  * Updates the progress (bookmark) for a specific Khatm.
- * @param {string} khatmId - The unique identifier of the Khatm
- * @param {number} surahNumber - The current Surah number
- * @param {number} ayahNumber - The current Ayah number
  */
-export const updateKhatmProgress = async (khatmId, surahNumber, ayahNumber) => {
+export const updateKhatmProgress = async (
+    khatmId: string,
+    surahNumber: number,
+    ayahNumber: number
+): Promise<void> => {
     if (!khatmId) return
 
     const { error } = await supabase
         .from('khatms')
         .update({
             surah_number: surahNumber,
-            ayah_number: ayahNumber
+            ayah_number: ayahNumber,
         })
         .eq('id', khatmId)
 
@@ -197,10 +221,11 @@ export const updateKhatmProgress = async (khatmId, surahNumber, ayahNumber) => {
 
 /**
  * Updates the user_label for a specific Khatm.
- * @param {string} khatmId - The unique identifier of the Khatm
- * @param {string} newLabel - The new label to set
  */
-export const updateKhatmLabel = async (khatmId, newLabel) => {
+export const updateKhatmLabel = async (
+    khatmId: string,
+    newLabel: string | null
+): Promise<void> => {
     if (!khatmId) return
 
     const { error } = await supabase
@@ -218,11 +243,11 @@ export const updateKhatmLabel = async (khatmId, newLabel) => {
  * Updates the optional target_completion_date (YYYY-MM-DD or null) for a specific Khatm.
  * Persists to Supabase when the column exists, and gracefully falls back to localStorage
  * if the database migration has not been applied yet.
- * @param {string} khatmId - The unique identifier of the Khatm
- * @param {string | null} targetDate - Target finish date (YYYY-MM-DD) or null to clear
- * @returns {Promise<{ target_completion_date: string | null, persisted: 'remote' | 'local' }>}
  */
-export const updateKhatmTargetDate = async (khatmId, targetDate) => {
+export const updateKhatmTargetDate = async (
+    khatmId: string,
+    targetDate: string | null
+): Promise<TargetDateUpdateResult> => {
     if (!khatmId) return { target_completion_date: null, persisted: 'local' }
 
     const normalizedDate = targetDate ? normalizeDateOnly(targetDate) : null
@@ -251,10 +276,12 @@ export const updateKhatmTargetDate = async (khatmId, targetDate) => {
 /**
  * Logs a specific page read event to the reading_history table.
  * Used for generating the contribution histogram.
- * @param {string} userId - The unique identifier of the user
- * @param {number} pageNumber - The page number read
  */
-export const logPageRead = async (userId, khatmId, pageNumber) => {
+export const logPageRead = async (
+    userId: string,
+    khatmId: string,
+    pageNumber: number
+): Promise<void> => {
     if (!userId || !khatmId || !pageNumber) return
 
     const { error } = await supabase
@@ -270,10 +297,8 @@ export const logPageRead = async (userId, khatmId, pageNumber) => {
  * Removes the numerically highest page logged for a specific Khatm
  * and safely decrements the active bookmark to the start of the next page.
  * Reverts completion status if the user undoes page 604.
- * @param {string} khatmId - The unique identifier of the Khatm
- * @returns {Promise<boolean>} Success status
  */
-export const undoHighestReadPage = async (khatmId) => {
+export const undoHighestReadPage = async (khatmId: string): Promise<boolean> => {
     if (!khatmId) return false
 
     // 1. Find the highest page number logged
@@ -293,7 +318,7 @@ export const undoHighestReadPage = async (khatmId) => {
         return false // Nothing to undo
     }
 
-    const rowIdToDelete = highestRead[0].id
+    const rowIdToDelete = (highestRead[0] as { id: string; page_number: number }).id
 
     // 2. Delete it exactly by its unique row ID
     const { error: deleteErr } = await supabase
@@ -321,11 +346,11 @@ export const undoHighestReadPage = async (khatmId) => {
 
     let nextBookmarkPage = 1 // Default to start of Quran if history is entirely empty now
     if (newHighestRead && newHighestRead.length > 0) {
-        nextBookmarkPage = Math.min(604, newHighestRead[0].page_number + 1)
+        nextBookmarkPage = Math.min(604, (newHighestRead[0] as { page_number: number }).page_number + 1)
     }
 
     // 4. Determine Surah/Ayah for the new bookmark
-    const nextStart = getPageMapping(nextBookmarkPage).start
+    const nextStart = getPageMapping(nextBookmarkPage)?.start ?? { surah: 1, ayah: 1 }
 
     // 5. Update the Khatm row backward and ensure it safely returns to active status
     const { error: updateErr } = await supabase
@@ -334,7 +359,7 @@ export const undoHighestReadPage = async (khatmId) => {
             surah_number: nextStart.surah,
             ayah_number: nextStart.ayah,
             status: 'active',
-            completed_at: null
+            completed_at: null,
         })
         .eq('id', khatmId)
 
@@ -349,10 +374,10 @@ export const undoHighestReadPage = async (khatmId) => {
 /**
  * Fetches the user's reading history ledger.
  * Returns an array of objects containing read_at timestamps and page_numbers.
- * @param {string} userId - The unique identifier of the user
- * @returns {Promise<Array<{ page_number: number, read_at: string }>>}
  */
-export const fetchReadingHistory = async (khatmId) => {
+export const fetchReadingHistory = async (
+    khatmId: string | null | undefined
+): Promise<ReadingHistoryRow[]> => {
     if (!khatmId) return []
 
     const { data, error } = await supabase
@@ -367,17 +392,18 @@ export const fetchReadingHistory = async (khatmId) => {
         return []
     }
 
-    return data || []
+    return (data as ReadingHistoryRow[] | null) || []
 }
 
 /**
  * Logs a range of page read events to the reading_history table in a single bulk insert.
- * @param {string} userId - The unique identifier of the user
- * @param {string} khatmId - The unique identifier of the Khatm
- * @param {number} startPage - The page to start logging from
- * @param {number} endPage - The page to end logging at
  */
-export const logPageRangeRead = async (userId, khatmId, startPage, endPage) => {
+export const logPageRangeRead = async (
+    userId: string,
+    khatmId: string,
+    startPage: number,
+    endPage: number
+): Promise<void> => {
     if (!userId || !khatmId || !startPage || !endPage) return
 
     const minPage = Math.min(startPage, endPage)
@@ -391,7 +417,7 @@ export const logPageRangeRead = async (userId, khatmId, startPage, endPage) => {
     const insertPayload = Array.from({ length: pageRangeCount }, (_, i) => ({
         user_id: userId,
         khatm_id: khatmId,
-        page_number: minPage + i
+        page_number: minPage + i,
     }))
 
     const { error } = await supabase
@@ -406,13 +432,14 @@ export const logPageRangeRead = async (userId, khatmId, startPage, endPage) => {
 /**
  * Manually logs a range of page read events with a specific past date.
  * If the page was already logged, this updates its timestamp to the new manual date.
- * @param {string} userId - The unique identifier of the user
- * @param {string} khatmId - The unique identifier of the Khatm
- * @param {number} startPage - The page to start logging from
- * @param {number} endPage - The page to end logging at
- * @param {string} readAtDate - The ISO string representation of the date it was read
  */
-export const logManualPageRangeRead = async (userId, khatmId, startPage, endPage, readAtDate) => {
+export const logManualPageRangeRead = async (
+    userId: string,
+    khatmId: string,
+    startPage: number,
+    endPage: number,
+    readAtDate: string
+): Promise<void> => {
     if (!userId || !khatmId || !startPage || !endPage || !readAtDate) return
 
     const minPage = Math.min(startPage, endPage)
@@ -425,7 +452,7 @@ export const logManualPageRangeRead = async (userId, khatmId, startPage, endPage
         user_id: userId,
         khatm_id: khatmId,
         page_number: minPage + i,
-        read_at: readAtDate
+        read_at: readAtDate,
     }))
 
     const { error } = await supabase
@@ -440,16 +467,15 @@ export const logManualPageRangeRead = async (userId, khatmId, startPage, endPage
 
 /**
  * Marks a Khatm as completed and records the finish timestamp.
- * @param {string} khatmId - The Khatm to complete
  */
-export const finishKhatm = async (khatmId) => {
+export const finishKhatm = async (khatmId: string): Promise<void> => {
     if (!khatmId) return
 
     const { error } = await supabase
         .from('khatms')
         .update({
             status: 'completed',
-            completed_at: new Date().toISOString()
+            completed_at: new Date().toISOString(),
         })
         .eq('id', khatmId)
 
@@ -461,11 +487,11 @@ export const finishKhatm = async (khatmId) => {
 /**
  * Deletes specific page entries from a Khatm's reading history and re-syncs
  * the Khatm bookmark to the page immediately following the new highest read page.
- * @param {string} khatmId - The unique identifier of the Khatm
- * @param {number[]} pageNumbers - Page numbers to remove from reading_history
- * @returns {Promise<{ surah_number: number, ayah_number: number }>} Updated bookmark position
  */
-export const deleteReadingHistoryEntries = async (khatmId, pageNumbers) => {
+export const deleteReadingHistoryEntries = async (
+    khatmId: string,
+    pageNumbers: number[]
+): Promise<BookmarkPosition> => {
     if (!khatmId || !pageNumbers || pageNumbers.length === 0) {
         throw new Error('Missing khatmId or pageNumbers')
     }
@@ -495,10 +521,10 @@ export const deleteReadingHistoryEntries = async (khatmId, pageNumbers) => {
 
     let nextBookmarkPage = 1
     if (newHighestRead && newHighestRead.length > 0) {
-        nextBookmarkPage = Math.min(604, newHighestRead[0].page_number + 1)
+        nextBookmarkPage = Math.min(604, (newHighestRead[0] as { page_number: number }).page_number + 1)
     }
 
-    const nextStart = getPageMapping(nextBookmarkPage).start
+    const nextStart = getPageMapping(nextBookmarkPage)?.start ?? { surah: 1, ayah: 1 }
     const { error: updateErr } = await supabase
         .from('khatms')
         .update({

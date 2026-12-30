@@ -1,6 +1,6 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, type DefaultOptions } from '@tanstack/react-query'
 
-export const createQueryClient = (overrides = {}) =>
+export const createQueryClient = (overrides: DefaultOptions = {}): QueryClient =>
     new QueryClient({
         defaultOptions: {
             queries: {
