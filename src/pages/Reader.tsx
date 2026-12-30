@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, type TouchEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,8 +10,15 @@ import { updateKhatmProgress, logPageRangeRead, finishKhatm, undoHighestReadPage
 import { queryKeys, readingHistoryQueryOptions, invalidateKhatmCaches } from '../lib/queries'
 import { getPageNumber, getPageMapping, getSurahByNumber, getJuzNumber } from '../lib/quran'
 import { QuickJumpModal } from '../components/QuickJumpModal'
+import type { ReaderTheme, ReadingHistoryRow } from '../types/quran'
 
-const READER_THEMES = {
+interface ReaderThemeConfig {
+    label: string
+    containerClass: string
+    imageClass: string
+}
+
+const READER_THEMES: Record<ReaderTheme, ReaderThemeConfig> = {
     paper: {
         label: 'Paper',
         containerClass: 'bg-[#fffcdd]',
@@ -29,7 +36,7 @@ const READER_THEMES = {
     },
 }
 
-const READER_THEME_OPTIONS = [
+const READER_THEME_OPTIONS: ReadonlyArray<{ id: ReaderTheme; label: string }> = [
     { id: 'paper', label: 'Paper' },
     { id: 'sepia', label: 'Sepia' },
     { id: 'night', label: 'Night' },
@@ -44,24 +51,24 @@ export const Reader = () => {
     const { showToast } = useToast()
 
     const khatmId = searchParams.get('khatmId')
-    const initialSurah = parseInt(searchParams.get('surah')) || 1
-    const initialAyah = parseInt(searchParams.get('ayah')) || 1
+    const initialSurah = parseInt(searchParams.get('surah') || '', 10) || 1
+    const initialAyah = parseInt(searchParams.get('ayah') || '', 10) || 1
 
-    const [currentPage, setCurrentPage] = useState(() => getPageNumber(initialSurah, initialAyah))
-    const [lastSavedPage, setLastSavedPage] = useState(currentPage)
+    const [currentPage, setCurrentPage] = useState<number>(() => getPageNumber(initialSurah, initialAyah))
+    const [lastSavedPage, setLastSavedPage] = useState<number>(currentPage)
     const [isSaving, setIsSaving] = useState(false)
     const [isUndoing, setIsUndoing] = useState(false)
     const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false)
     const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false)
-    const lastSavedPageRef = useRef(currentPage)
-    const isFinishingRef = useRef(false)
+    const lastSavedPageRef = useRef<number>(currentPage)
+    const isFinishingRef = useRef<boolean>(false)
 
     const { data: readingHistory } = useQuery({
         ...readingHistoryQueryOptions(khatmId),
         enabled: Boolean(user && khatmId),
     })
 
-    const highestPageRead = useMemo(() => {
+    const highestPageRead = useMemo<number | null>(() => {
         if (!readingHistory || readingHistory.length === 0) return null
         return Math.max(...readingHistory.map((h) => h.page_number))
     }, [readingHistory])
@@ -73,7 +80,7 @@ export const Reader = () => {
     useEffect(() => {
         if (!hasUnsavedProgress) return
 
-        const handleBeforeUnload = (e) => {
+        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
             e.preventDefault()
             e.returnValue = ''
         }
@@ -93,7 +100,7 @@ export const Reader = () => {
     useEffect(() => {
         if (blocker.state !== 'blocked') return
 
-        const handleKeyDown = (e) => {
+        const handleKeyDown = (e: KeyboardEvent) => {
             if (e.key === 'Escape' && !isSaving) {
                 blocker.reset()
             }
@@ -108,33 +115,34 @@ export const Reader = () => {
         window.scrollTo(0, 0)
     }, [currentPage])
 
-    const [isSwipeEnabled, setIsSwipeEnabled] = useState(() => {
+    const [isSwipeEnabled, setIsSwipeEnabled] = useState<boolean>(() => {
         return localStorage.getItem('quran_swipe_enabled') === 'true'
     })
 
     const [isTouchDevice, setIsTouchDevice] = useState(false)
 
     useEffect(() => {
-        localStorage.setItem('quran_swipe_enabled', isSwipeEnabled)
+        localStorage.setItem('quran_swipe_enabled', String(isSwipeEnabled))
     }, [isSwipeEnabled])
 
     useEffect(() => {
         // Detect if the user is on a touch-capable mobile/tablet device
         const checkTouch = () => {
+            const legacyNavigator = navigator as Navigator & { msMaxTouchPoints?: number }
             return (
                 'ontouchstart' in window ||
                 navigator.maxTouchPoints > 0 ||
-                navigator.msMaxTouchPoints > 0 ||
-                window.matchMedia("(pointer: coarse)").matches
+                (legacyNavigator.msMaxTouchPoints ?? 0) > 0 ||
+                window.matchMedia('(pointer: coarse)').matches
             )
         }
         setIsTouchDevice(checkTouch())
     }, [])
 
     // Touch gesture tracking refs
-    const touchStartX = useRef(null)
-    const touchEndX = useRef(null)
-    const didSwipeRef = useRef(false)
+    const touchStartX = useRef<number | null>(null)
+    const touchEndX = useRef<number | null>(null)
+    const didSwipeRef = useRef<boolean>(false)
 
     // Current page data
     const currentMapping = useMemo(() => getPageMapping(currentPage), [currentPage])
@@ -143,7 +151,7 @@ export const Reader = () => {
     // Use import.meta.env.BASE_URL for GitHub Pages compatibility
     const basePath = import.meta.env.BASE_URL.replace(/\/+$/, '')
     const getPageImageUrl = useCallback(
-        (page) => `${basePath}/quran-pages/page_${String(page).padStart(3, '0')}.jpg`,
+        (page: number) => `${basePath}/quran-pages/page_${String(page).padStart(3, '0')}.jpg`,
         [basePath]
     )
 
@@ -175,7 +183,7 @@ export const Reader = () => {
 
     // Desktop RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev, Escape = Close modal / Exit Focus Mode)
     useEffect(() => {
-        const handleKeyDown = (e) => {
+        const handleKeyDown = (e: KeyboardEvent) => {
             if (isFinishConfirmOpen) {
                 if (e.key === 'Escape' && !isSaving) {
                     setIsFinishConfirmOpen(false)
@@ -187,7 +195,7 @@ export const Reader = () => {
 
             const target = e.target
             if (
-                target &&
+                target instanceof HTMLElement &&
                 (target.tagName === 'INPUT' ||
                     target.tagName === 'TEXTAREA' ||
                     target.tagName === 'SELECT' ||
@@ -211,19 +219,19 @@ export const Reader = () => {
         return () => window.removeEventListener('keydown', handleKeyDown)
     }, [goToNextPage, goToPrevPage, isQuickJumpOpen, isFinishConfirmOpen, isSaving, blocker.state, isFocusMode, setIsFocusMode])
 
-    const handleTouchStart = (e) => {
+    const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
         didSwipeRef.current = false
         touchEndX.current = null // Reset end position on new touch
         touchStartX.current = e.targetTouches[0].clientX
     }
 
-    const handleTouchMove = (e) => {
+    const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
         touchEndX.current = e.targetTouches[0].clientX
     }
 
     const handleTouchEnd = () => {
         if (!isSwipeEnabled) return
-        if (!touchStartX.current || !touchEndX.current) return
+        if (touchStartX.current === null || touchEndX.current === null) return
 
         const deltaX = touchStartX.current - touchEndX.current
         const SWIPE_THRESHOLD = 50 // Minimum distance in pixels to trigger a swipe
@@ -248,6 +256,8 @@ export const Reader = () => {
     }
 
     const persistCurrentProgress = async () => {
+        if (!user || !khatmId || !currentMapping) return
+
         // We save the START of the current page as the progress bookmark.
         // So next time they load the app, they start exactly on this page.
         await updateKhatmProgress(khatmId, currentMapping.start.surah, currentMapping.start.ayah)
@@ -263,16 +273,19 @@ export const Reader = () => {
             await logPageRangeRead(user.id, khatmId, startPage, endPage)
 
             const nowIso = new Date().toISOString()
-            queryClient.setQueryData(queryKeys.readingHistory(khatmId), (prev = []) => {
-                const existing = new Set(prev.map((entry) => entry.page_number))
-                const added = []
-                for (let p = endPage; p >= startPage; p--) {
-                    if (!existing.has(p)) {
-                        added.push({ page_number: p, read_at: nowIso })
+            queryClient.setQueryData<ReadingHistoryRow[]>(
+                queryKeys.readingHistory(khatmId),
+                (prev = []) => {
+                    const existing = new Set(prev.map((entry) => entry.page_number))
+                    const added: ReadingHistoryRow[] = []
+                    for (let p = endPage; p >= startPage; p--) {
+                        if (!existing.has(p)) {
+                            added.push({ page_number: p, read_at: nowIso })
+                        }
                     }
+                    return [...added, ...prev]
                 }
-                return [...added, ...prev]
-            })
+            )
             queryClient.invalidateQueries({
                 queryKey: queryKeys.readingHistory(khatmId),
                 refetchType: 'inactive',
@@ -292,7 +305,7 @@ export const Reader = () => {
     }
 
     const saveProgress = async () => {
-        if (!user || !khatmId) return
+        if (!user || !khatmId || !currentMapping) return
         setIsSaving(true)
 
         await persistCurrentProgress()
@@ -366,7 +379,7 @@ export const Reader = () => {
             })
             invalidateKhatmCaches(queryClient, { userId: user.id, khatmId })
 
-            let newHighest = null
+            let newHighest: number | null = null
             if (history && history.length > 0) {
                 newHighest = Math.max(...history.map((h) => h.page_number))
             }
@@ -397,6 +410,7 @@ export const Reader = () => {
     }, [currentMapping])
 
     const activeTheme = READER_THEMES[readerTheme] || READER_THEMES.paper
+    const navbarPortalTarget = document.getElementById('navbar-center-portal')
 
     return (
         <div
@@ -408,7 +422,7 @@ export const Reader = () => {
         >
 
             {/* Center Display Header Portaled to Navbar (Surah Title & Info) */}
-            {document.getElementById('navbar-center-portal') && createPortal(
+            {navbarPortalTarget && createPortal(
                 <div className="text-center pointer-events-auto flex flex-col items-center justify-center -mt-0.5 mx-2 py-1 w-full">
                     {activeSurahMeta && (
                         <div className="font-semibold text-slate-800 dark:text-slate-100 leading-tight flex items-center justify-center gap-1.5 sm:gap-2">
@@ -441,7 +455,7 @@ export const Reader = () => {
                         </button>
                     </div>
                 </div>,
-                document.getElementById('navbar-center-portal')
+                navbarPortalTarget
             )}
 
             {/* Reader Toolbar (Appearance + Focus Mode + Touch Swipe) */}
@@ -540,89 +554,89 @@ export const Reader = () => {
 
             {/* Bottom Utility Bar (Sticky) */}
             {!isFocusMode && (
-            <div className="fixed bottom-0 left-0 right-0 w-full flex justify-between items-center gap-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg p-4 px-4 sm:px-8 shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50 border-t border-slate-200/50 dark:border-slate-700/50">
-                <button
-                    onClick={goToNextPage}
-                    disabled={currentPage === 604}
-                    className="px-4 py-3 bg-slate-100/90 dark:bg-slate-700/90 text-slate-700 dark:text-slate-200 rounded-lg disabled:opacity-50 hover:bg-slate-200 dark:hover:bg-slate-600 transition shrink-0 font-medium"
-                >
-                    ← Next
-                </button>
+                <div className="fixed bottom-0 left-0 right-0 w-full flex justify-between items-center gap-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg p-4 px-4 sm:px-8 shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50 border-t border-slate-200/50 dark:border-slate-700/50">
+                    <button
+                        onClick={goToNextPage}
+                        disabled={currentPage === 604}
+                        className="px-4 py-3 bg-slate-100/90 dark:bg-slate-700/90 text-slate-700 dark:text-slate-200 rounded-lg disabled:opacity-50 hover:bg-slate-200 dark:hover:bg-slate-600 transition shrink-0 font-medium"
+                    >
+                        ← Next
+                    </button>
 
-                {khatmId ? (
-                    currentPage === highestPageRead ? (
-                        <button
-                            onClick={handleUndo}
-                            disabled={isUndoing || !user}
-                            className={`flex-1 px-4 py-3 rounded-lg font-bold transition flex items-center justify-center gap-2 ${!user
-                                ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
-                                : isUndoing
-                                    ? 'bg-red-100/90 text-red-500 dark:bg-red-900/50'
-                                    : 'bg-white/80 dark:bg-slate-800/80 text-red-500 hover:bg-slate-50 dark:hover:bg-slate-700 border border-red-200 dark:border-red-500/30'
-                                }`}
-                            title="Undo this read page"
-                        >
-                            {isUndoing ? 'Undoing...' : '↺ Undo Read Page'}
-                        </button>
-                    ) : currentPage === 604 ? (
-                        <button
-                            onClick={() => setIsFinishConfirmOpen(true)}
-                            disabled={isSaving || !user}
-                            className={`flex-1 px-4 py-3 rounded-lg font-bold transition flex items-center justify-center gap-2 ${!user
-                                ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
-                                : isSaving
-                                    ? 'bg-amber-100/90 text-amber-600 dark:bg-amber-900/50'
-                                    : 'bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600 shadow-sm shadow-amber-500/20'
-                                }`}
-                            title={!user ? "Sign in to save progress" : "Complete your Khatm"}
-                        >
-                            {isSaving ? 'Logging...' : '✨ Finish Khatm ✨'}
-                        </button>
-                    ) : (
-                        <button
-                            onClick={saveProgress}
-                            disabled={isSaving || !user || currentPage <= lastSavedPage}
-                            className={`flex-1 px-4 py-3 rounded-lg font-medium transition ${!user
-                                ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
-                                : (currentPage <= lastSavedPage)
-                                    ? 'bg-slate-100/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-500 cursor-default'
+                    {khatmId ? (
+                        currentPage === highestPageRead ? (
+                            <button
+                                onClick={handleUndo}
+                                disabled={isUndoing || !user}
+                                className={`flex-1 px-4 py-3 rounded-lg font-bold transition flex items-center justify-center gap-2 ${!user
+                                    ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
+                                    : isUndoing
+                                        ? 'bg-red-100/90 text-red-500 dark:bg-red-900/50'
+                                        : 'bg-white/80 dark:bg-slate-800/80 text-red-500 hover:bg-slate-50 dark:hover:bg-slate-700 border border-red-200 dark:border-red-500/30'
+                                    }`}
+                                title="Undo this read page"
+                            >
+                                {isUndoing ? 'Undoing...' : '↺ Undo Read Page'}
+                            </button>
+                        ) : currentPage === 604 ? (
+                            <button
+                                onClick={() => setIsFinishConfirmOpen(true)}
+                                disabled={isSaving || !user}
+                                className={`flex-1 px-4 py-3 rounded-lg font-bold transition flex items-center justify-center gap-2 ${!user
+                                    ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
                                     : isSaving
-                                        ? 'bg-emerald-100/90 text-emerald-600 dark:bg-emerald-900/50'
-                                        : 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/20'
-                                }`}
-                            title={
-                                !user
-                                    ? 'Sign in to save progress'
-                                    : currentPage <= lastSavedPage
-                                        ? 'Progress is already saved for this page and prior pages. Read on!'
-                                        : `Save ${unsavedPages === 1 ? `page ${lastSavedPage}` : `pages ${lastSavedPage}–${currentPage - 1}`} as read`
-                            }
-                        >
-                            {
-                                isSaving
-                                    ? 'Saved!'
-                                    : currentPage < lastSavedPage
-                                        ? 'Previously Read'
-                                        : currentPage === lastSavedPage
-                                            ? 'Flip page to save'
-                                            : `Save ${unsavedPages} ${unsavedPages === 1 ? 'Page' : 'Pages'}`
-                            }
-                        </button>
-                    )
-                ) : (
-                    <div className="flex-1 flex justify-center text-sm font-medium text-slate-400 dark:text-slate-500 tracking-wide uppercase">
-                        Just Reciting
-                    </div>
-                )}
+                                        ? 'bg-amber-100/90 text-amber-600 dark:bg-amber-900/50'
+                                        : 'bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600 shadow-sm shadow-amber-500/20'
+                                    }`}
+                                title={!user ? 'Sign in to save progress' : 'Complete your Khatm'}
+                            >
+                                {isSaving ? 'Logging...' : '✨ Finish Khatm ✨'}
+                            </button>
+                        ) : (
+                            <button
+                                onClick={saveProgress}
+                                disabled={isSaving || !user || currentPage <= lastSavedPage}
+                                className={`flex-1 px-4 py-3 rounded-lg font-medium transition ${!user
+                                    ? 'bg-slate-200/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-600 cursor-not-allowed'
+                                    : (currentPage <= lastSavedPage)
+                                        ? 'bg-slate-100/90 text-slate-400 dark:bg-slate-800/90 dark:text-slate-500 cursor-default'
+                                        : isSaving
+                                            ? 'bg-emerald-100/90 text-emerald-600 dark:bg-emerald-900/50'
+                                            : 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm shadow-emerald-500/20'
+                                    }`}
+                                title={
+                                    !user
+                                        ? 'Sign in to save progress'
+                                        : currentPage <= lastSavedPage
+                                            ? 'Progress is already saved for this page and prior pages. Read on!'
+                                            : `Save ${unsavedPages === 1 ? `page ${lastSavedPage}` : `pages ${lastSavedPage}–${currentPage - 1}`} as read`
+                                }
+                            >
+                                {
+                                    isSaving
+                                        ? 'Saved!'
+                                        : currentPage < lastSavedPage
+                                            ? 'Previously Read'
+                                            : currentPage === lastSavedPage
+                                                ? 'Flip page to save'
+                                                : `Save ${unsavedPages} ${unsavedPages === 1 ? 'Page' : 'Pages'}`
+                                }
+                            </button>
+                        )
+                    ) : (
+                        <div className="flex-1 flex justify-center text-sm font-medium text-slate-400 dark:text-slate-500 tracking-wide uppercase">
+                            Just Reciting
+                        </div>
+                    )}
 
-                <button
-                    onClick={goToPrevPage}
-                    disabled={currentPage === 1}
-                    className="px-4 py-3 bg-slate-100/90 dark:bg-slate-700/90 text-slate-700 dark:text-slate-200 rounded-lg disabled:opacity-50 hover:bg-slate-200 dark:hover:bg-slate-600 transition shrink-0 font-medium"
-                >
-                    Prev →
-                </button>
-            </div>
+                    <button
+                        onClick={goToPrevPage}
+                        disabled={currentPage === 1}
+                        className="px-4 py-3 bg-slate-100/90 dark:bg-slate-700/90 text-slate-700 dark:text-slate-200 rounded-lg disabled:opacity-50 hover:bg-slate-200 dark:hover:bg-slate-600 transition shrink-0 font-medium"
+                    >
+                        Prev →
+                    </button>
+                </div>
             )}
 
             {/* Quick Jump Modal (Surah / Juz / Page) */}

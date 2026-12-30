@@ -1,11 +1,37 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+import {
+    createContext,
+    useContext,
+    useState,
+    useEffect,
+    type Dispatch,
+    type ReactNode,
+    type SetStateAction,
+} from 'react'
+import type { AppTheme, ReaderTheme } from '../types/quran'
 
-const VALID_APP_THEMES = ['light', 'dark', 'system']
-const VALID_READER_THEMES = ['paper', 'sepia', 'night']
+const VALID_APP_THEMES: readonly AppTheme[] = ['light', 'dark', 'system']
+const VALID_READER_THEMES: readonly ReaderTheme[] = ['paper', 'sepia', 'night']
 const APP_THEME_STORAGE_KEY = 'quran_tracker_theme'
 const noop = () => {}
 
-const SettingsContext = createContext({
+const isAppTheme = (value: string | null): value is AppTheme =>
+    value !== null && (VALID_APP_THEMES as readonly string[]).includes(value)
+
+const isReaderTheme = (value: string | null): value is ReaderTheme =>
+    value !== null && (VALID_READER_THEMES as readonly string[]).includes(value)
+
+export interface SettingsContextValue {
+    theme: AppTheme
+    setTheme: (nextTheme: AppTheme) => void
+    showDebug: boolean
+    setShowDebug: Dispatch<SetStateAction<boolean>>
+    readerTheme: ReaderTheme
+    setReaderTheme: (nextTheme: ReaderTheme) => void
+    isFocusMode: boolean
+    setIsFocusMode: Dispatch<SetStateAction<boolean>>
+}
+
+const SettingsContext = createContext<SettingsContextValue>({
     theme: 'system',
     setTheme: noop,
     showDebug: false,
@@ -16,7 +42,7 @@ const SettingsContext = createContext({
     setIsFocusMode: noop,
 })
 
-const applyDocumentTheme = (theme) => {
+const applyDocumentTheme = (theme: AppTheme): void => {
     const prefersDark =
         typeof window !== 'undefined' &&
         typeof window.matchMedia === 'function' &&
@@ -29,32 +55,36 @@ const applyDocumentTheme = (theme) => {
     }
 }
 
-export const SettingsProvider = ({ children }) => {
-    const [theme, setThemeState] = useState(() => {
+interface SettingsProviderProps {
+    children: ReactNode
+}
+
+export const SettingsProvider = ({ children }: SettingsProviderProps) => {
+    const [theme, setThemeState] = useState<AppTheme>(() => {
         const stored = localStorage.getItem(APP_THEME_STORAGE_KEY)
-        return VALID_APP_THEMES.includes(stored) ? stored : 'system'
+        return isAppTheme(stored) ? stored : 'system'
     })
 
-    const [showDebug, setShowDebug] = useState(() => {
+    const [showDebug, setShowDebug] = useState<boolean>(() => {
         const stored = localStorage.getItem('quran_tracker_show_debug')
-        return stored ? JSON.parse(stored) : false
+        return stored ? Boolean(JSON.parse(stored)) : false
     })
 
-    const [readerTheme, setReaderThemeState] = useState(() => {
+    const [readerTheme, setReaderThemeState] = useState<ReaderTheme>(() => {
         const stored = localStorage.getItem('quran_tracker_reader_theme')
-        return VALID_READER_THEMES.includes(stored) ? stored : 'paper'
+        return isReaderTheme(stored) ? stored : 'paper'
     })
 
     const [isFocusMode, setIsFocusMode] = useState(false)
 
-    const setTheme = (nextTheme) => {
-        if (VALID_APP_THEMES.includes(nextTheme)) {
+    const setTheme = (nextTheme: AppTheme) => {
+        if (isAppTheme(nextTheme)) {
             setThemeState(nextTheme)
         }
     }
 
-    const setReaderTheme = (nextTheme) => {
-        if (VALID_READER_THEMES.includes(nextTheme)) {
+    const setReaderTheme = (nextTheme: ReaderTheme) => {
+        if (isReaderTheme(nextTheme)) {
             setReaderThemeState(nextTheme)
         }
     }
@@ -112,4 +142,4 @@ export const SettingsProvider = ({ children }) => {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
-export const useSettings = () => useContext(SettingsContext)
+export const useSettings = (): SettingsContextValue => useContext(SettingsContext)

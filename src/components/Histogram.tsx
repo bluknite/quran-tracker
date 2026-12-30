@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ReactElement } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
@@ -6,45 +6,62 @@ import { readingHistoryQueryOptions } from '../lib/queries'
 import { TOTAL_PAGES, getPageNumber } from '../lib/quran'
 import { calculateTargetPacing } from '../lib/pacing'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts'
+import type { Khatm } from '../types/quran'
 
-import juzEndPages from '../data/juz-end-pages.json'
+import juzEndPagesJson from '../data/juz-end-pages.json'
+
+const juzEndPages: number[] = juzEndPagesJson
+
+interface ChartDatum {
+    date: string
+    pages: number
+    juzsCompleted: number
+}
+
+interface CustomJuzBubbleProps {
+    x?: number
+    y?: number
+    width?: number
+    index?: number
+    payload?: ChartDatum
+}
 
 // Custom shape renderer for the Juz Completion bubbles
 // This is drawn as a transparent overlay bar over normal bars
-const CustomJuzBubble = (props) => {
-    const { x, y, width, index, payload } = props;
-    const { juzsCompleted } = payload;
+const CustomJuzBubble = (props: CustomJuzBubbleProps) => {
+    const { x = 0, y = 0, width = 0, index = 0, payload } = props
+    const juzsCompleted = payload?.juzsCompleted ?? 0
 
-    if (!juzsCompleted || juzsCompleted === 0) return null;
+    if (!juzsCompleted || juzsCompleted === 0) return null
 
-    // We want the bubbles to float right above the bar. 
+    // We want the bubbles to float right above the bar.
     // Recharts passes `y` as the top of the green bar.
-    const bubbleWidth = 16;
-    const bubbleHeight = 8;
-    const spacing = 4;
+    const bubbleWidth = 16
+    const bubbleHeight = 8
+    const spacing = 4
 
     // Center the bubble horizontally over the bar
-    const cx = x + (width / 2);
+    const cx = x + (width / 2)
 
     // Generate an array of bubbles for multiple completions in a single day
-    const bubbles = [];
+    const bubbles: ReactElement[] = []
     for (let i = 0; i < juzsCompleted; i++) {
         // Stack them upwards
-        const rectY = y - spacing - bubbleHeight - (i * (bubbleHeight + spacing));
-        const rectX = cx - (bubbleWidth / 2);
+        const rectY = y - spacing - bubbleHeight - (i * (bubbleHeight + spacing))
+        const rectX = cx - (bubbleWidth / 2)
 
         bubbles.push(
             <g key={`bubble-${index}-${i}`}>
                 <rect x={rectX} y={rectY} width={bubbleWidth} height={bubbleHeight} rx={4} fill="#fbbf24" />
             </g>
-        );
+        )
     }
 
-    return <g>{bubbles}</g>;
-};
+    return <g>{bubbles}</g>
+}
 
 // Helper to get local date string YYYY-MM-DD
-const getLocalDateString = (dateInput) => {
+const getLocalDateString = (dateInput: Date | string | number): string => {
     const d = dateInput instanceof Date ? dateInput : new Date(dateInput)
     const offsetMs = d.getTimezoneOffset() * 60 * 1000
     const localDate = new Date(d.getTime() - offsetMs)
@@ -52,13 +69,24 @@ const getLocalDateString = (dateInput) => {
 }
 
 // Convert YYYY-MM-DD into a DST-safe integer day index
-const dateStringToDayIndex = (dateStr) => {
+const dateStringToDayIndex = (dateStr: string): number => {
     const [year, month, day] = dateStr.split('-').map(Number)
     return Math.floor(Date.UTC(year, month - 1, day) / 86400000)
 }
 
+export interface TooltipPayloadItem {
+    dataKey?: string | number
+    value?: number
+}
+
+export interface CustomTooltipProps {
+    active?: boolean
+    payload?: TooltipPayloadItem[]
+    label?: string
+}
+
 // Dark-mode-aware custom Recharts tooltip
-export const CustomTooltip = ({ active, payload, label }) => {
+export const CustomTooltip = ({ active, payload, label }: CustomTooltipProps) => {
     if (!active || !payload || payload.length === 0) return null
 
     const pagesEntry = payload.find((p) => p.dataKey === 'pages')
@@ -81,15 +109,54 @@ export const CustomTooltip = ({ active, payload, label }) => {
     )
 }
 
-const RANGE_OPTIONS = [
+type RangeId = '14d' | '30d' | 'all'
+
+const RANGE_OPTIONS: ReadonlyArray<{ id: RangeId; label: string }> = [
     { id: '14d', label: '14D' },
     { id: '30d', label: '30D' },
     { id: 'all', label: 'All' },
 ]
 
-export const Histogram = ({ khatm }) => {
+interface CompletedForecast {
+    status: 'completed'
+}
+
+interface ActiveForecast {
+    status: 'active'
+    pagesRemaining: number
+    daysElapsed: number
+    uniqueActiveDays: number
+    daysRemaining: number
+    completionDate: string
+    pace: string
+    minActiveDaysRemaining: number
+    maxActiveDaysRemaining: number
+    minActivePace: string
+    maxActivePace: string
+    minActivePaceNum: number
+    maxActivePaceNum: number
+    minActiveCompletionDate: string
+    maxActiveCompletionDate: string
+    experimentalPace: string
+    experimentalDaysRemaining: number
+    experimentalCompletionDate: string
+    medianActivePace: string
+    medianActiveDaysRemaining: number
+    medianActiveCompletionDate: string
+    medianAllPace: string
+    medianAllDaysRemaining: number
+    medianAllCompletionDate: string
+}
+
+type Forecast = CompletedForecast | ActiveForecast
+
+export interface HistogramProps {
+    khatm: Khatm | null | undefined
+}
+
+export const Histogram = ({ khatm }: HistogramProps) => {
     const { user } = useAuth()
-    const [range, setRange] = useState('14d')
+    const [range, setRange] = useState<RangeId>('14d')
 
     const { data: history = [], isLoading: loading } = useQuery({
         ...readingHistoryQueryOptions(khatm?.id),
@@ -121,7 +188,7 @@ export const Histogram = ({ khatm }) => {
         // Current streak allows a grace window if user read yesterday and hasn't read yet today
         const todayIdx = dateStringToDayIndex(getLocalDateString(new Date()))
         let currentStreak = 0
-        let cursor = dayIndexSet.has(todayIdx)
+        let cursor: number | null = dayIndexSet.has(todayIdx)
             ? todayIdx
             : dayIndexSet.has(todayIdx - 1)
                 ? todayIdx - 1
@@ -136,14 +203,14 @@ export const Histogram = ({ khatm }) => {
     }, [history])
 
     // Process history data into a daily aggregated bar chart
-    const chartData = useMemo(() => {
-        const dayLogs = {}
+    const chartData = useMemo<ChartDatum[]>(() => {
+        const dayLogs: Record<string, Set<number>> = {}
 
         // Group pages read by date using local time
-        history.forEach(entry => {
+        history.forEach((entry) => {
             const dateStr = getLocalDateString(entry.read_at)
             if (!dayLogs[dateStr]) {
-                dayLogs[dateStr] = new Set()
+                dayLogs[dateStr] = new Set<number>()
             }
             dayLogs[dateStr].add(entry.page_number)
         })
@@ -156,7 +223,7 @@ export const Histogram = ({ khatm }) => {
             const mostRecentLogDate = new Date(history[0].read_at)
             const windowDays = range === '30d' ? 30 : 14
             const msWindow = windowDays * 24 * 60 * 60 * 1000
-            if (new Date() - mostRecentLogDate > msWindow) {
+            if (Date.now() - mostRecentLogDate.getTime() > msWindow) {
                 anchorDate = mostRecentLogDate
             }
         }
@@ -164,7 +231,7 @@ export const Histogram = ({ khatm }) => {
         let totalDays = range === '30d' ? 30 : 14
         if (range === 'all') {
             const anchorIdx = dateStringToDayIndex(getLocalDateString(anchorDate))
-            const candidateDates = []
+            const candidateDates: number[] = []
             if (history && history.length > 0) {
                 history.forEach((entry) => {
                     candidateDates.push(dateStringToDayIndex(getLocalDateString(entry.read_at)))
@@ -180,7 +247,7 @@ export const Histogram = ({ khatm }) => {
         }
 
         const anchorLocal = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate())
-        const data = []
+        const data: ChartDatum[] = []
         for (let i = totalDays - 1; i >= 0; i--) {
             const date = new Date(anchorLocal)
             date.setDate(anchorLocal.getDate() - i)
@@ -191,7 +258,7 @@ export const Histogram = ({ khatm }) => {
             // Calculate how many Juz boundaries were crossed today
             let juzsCompleted = 0
             if (dayLogs[dateStr]) {
-                dayLogs[dateStr].forEach(page => {
+                dayLogs[dateStr].forEach((page) => {
                     if (juzEndPages.includes(page)) {
                         juzsCompleted += 1
                     }
@@ -201,7 +268,7 @@ export const Histogram = ({ khatm }) => {
             data.push({
                 date: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
                 pages: pagesReadToday,
-                juzsCompleted: juzsCompleted
+                juzsCompleted,
             })
         }
 
@@ -209,7 +276,7 @@ export const Histogram = ({ khatm }) => {
     }, [history, khatm?.completed_at, khatm?.started_at, range])
 
     // Dynamic reading forecast
-    const forecast = useMemo(() => {
+    const forecast = useMemo<Forecast | null>(() => {
         // Only run forecaster for active khatms
         if (!khatm || khatm.status === 'completed') return null
         if (!history || history.length === 0) return null
@@ -229,10 +296,10 @@ export const Histogram = ({ khatm }) => {
         const startLocal = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate())
         const todayLocal = new Date(today.getFullYear(), today.getMonth(), today.getDate())
         const msPerDay = 1000 * 60 * 60 * 24
-        const daysElapsed = Math.max(1, Math.floor((todayLocal - startLocal) / msPerDay) + 1)
+        const daysElapsed = Math.max(1, Math.floor((todayLocal.getTime() - startLocal.getTime()) / msPerDay) + 1)
 
         // Find unique pages read in this cycle to handle re-reading the same page cleanly
-        const uniquePages = new Set(history.map(entry => entry.page_number))
+        const uniquePages = new Set(history.map((entry) => entry.page_number))
         const pagesRead = uniquePages.size
 
         // Find furthest page reached
@@ -243,8 +310,8 @@ export const Histogram = ({ khatm }) => {
 
         // 3. Compute Standard Pace & Completion Date
         const pace = daysElapsed > 0 ? pagesRead / daysElapsed : 0 // pages per day
-        let daysRemaining = pace > 0 ? Math.ceil(pagesRemaining / pace) : 0
-        let completionDate = null
+        const daysRemaining = pace > 0 ? Math.ceil(pagesRemaining / pace) : 0
+        let completionDate: Date | null = null
         if (pace > 0) {
             completionDate = new Date()
             completionDate.setDate(today.getDate() + daysRemaining)
@@ -252,22 +319,22 @@ export const Histogram = ({ khatm }) => {
 
         // 4. Compute Experimental Paces (Filtered for Bulk Logs)
         // Group history by exact timestamp to detect bulk imports (>40 pages at once)
-        const timestampCounts = {}
-        history.forEach(entry => {
+        const timestampCounts: Record<string, number> = {}
+        history.forEach((entry) => {
             const timeStr = entry.read_at
             timestampCounts[timeStr] = (timestampCounts[timeStr] || 0) + 1
         })
 
         // Create a filtered subset that ignores those bulk timestamps
-        const filteredHistory = history.filter(entry => timestampCounts[entry.read_at] <= 40)
+        const filteredHistory = history.filter((entry) => timestampCounts[entry.read_at] <= 40)
 
         // Calculate the "true" pages read from this filtered subset
-        const uniqueFilteredPages = new Set(filteredHistory.map(entry => entry.page_number))
+        const uniqueFilteredPages = new Set(filteredHistory.map((entry) => entry.page_number))
         const filteredPagesRead = uniqueFilteredPages.size
 
         // Map filtered history to local days and count active days
-        const dayCounts = {}
-        filteredHistory.forEach(entry => {
+        const dayCounts: Record<string, number> = {}
+        filteredHistory.forEach((entry) => {
             const date = new Date(entry.read_at)
             const dateStr = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
             dayCounts[dateStr] = (dayCounts[dateStr] || 0) + 1
@@ -278,8 +345,8 @@ export const Histogram = ({ khatm }) => {
 
         // --- Average Active Pace ---
         const experimentalPace = uniqueActiveDays > 0 ? filteredPagesRead / uniqueActiveDays : 0
-        let experimentalDaysRemaining = experimentalPace > 0 ? Math.ceil(pagesRemaining / experimentalPace) : 0
-        let experimentalCompletionDate = null
+        const experimentalDaysRemaining = experimentalPace > 0 ? Math.ceil(pagesRemaining / experimentalPace) : 0
+        let experimentalCompletionDate: Date | null = null
         if (experimentalPace > 0) {
             experimentalCompletionDate = new Date()
             experimentalCompletionDate.setDate(today.getDate() + experimentalDaysRemaining)
@@ -292,8 +359,8 @@ export const Histogram = ({ khatm }) => {
             medianActivePace = uniqueActiveDays % 2 !== 0 ? activeDaysArray[mid] : (activeDaysArray[mid - 1] + activeDaysArray[mid]) / 2
         }
 
-        let medianActiveDaysRemaining = medianActivePace > 0 ? Math.ceil(pagesRemaining / medianActivePace) : 0
-        let medianActiveCompletionDate = null
+        const medianActiveDaysRemaining = medianActivePace > 0 ? Math.ceil(pagesRemaining / medianActivePace) : 0
+        let medianActiveCompletionDate: Date | null = null
         if (medianActivePace > 0) {
             medianActiveCompletionDate = new Date()
             medianActiveCompletionDate.setDate(today.getDate() + medianActiveDaysRemaining)
@@ -313,45 +380,38 @@ export const Histogram = ({ khatm }) => {
             medianAllPace = allDaysArray.length % 2 !== 0 ? allDaysArray[mid] : (allDaysArray[mid - 1] + allDaysArray[mid]) / 2
         }
 
-        let medianAllDaysRemaining = medianAllPace > 0 ? Math.ceil(pagesRemaining / medianAllPace) : 0
-        let medianAllCompletionDate = null
+        const medianAllDaysRemaining = medianAllPace > 0 ? Math.ceil(pagesRemaining / medianAllPace) : 0
+        let medianAllCompletionDate: Date | null = null
         if (medianAllPace > 0) {
             medianAllCompletionDate = new Date()
             medianAllCompletionDate.setDate(today.getDate() + medianAllDaysRemaining)
         }
 
         // --- Main Bound Calculation (Active Med/Avg) ---
-        const activePaces = [experimentalPace, medianActivePace].filter(p => p > 0);
+        const activePaces = [experimentalPace, medianActivePace].filter((p) => p > 0)
 
         // If no active pace could be established yet (e.g. 0 pages read), return null so the UI gracefully falls back
         if (activePaces.length === 0) {
-            return null;
+            return null
         }
 
-        let minActiveDaysRemaining = 0;
-        let maxActiveDaysRemaining = 0;
-        let minActiveCompletionDate = null;
-        let maxActiveCompletionDate = null;
-        let minActivePace = 0;
-        let maxActivePace = 0;
+        const minActivePace = Math.min(...activePaces)
+        const maxActivePace = Math.max(...activePaces)
 
-        if (activePaces.length > 0) {
-            minActivePace = Math.min(...activePaces);
-            maxActivePace = Math.max(...activePaces);
+        // max pace = min days
+        const minActiveDaysRemaining = Math.max(1, Math.ceil(pagesRemaining / maxActivePace))
+        // min pace = max days
+        const maxActiveDaysRemaining = Math.max(1, Math.ceil(pagesRemaining / minActivePace))
 
-            // max pace = min days
-            minActiveDaysRemaining = Math.max(1, Math.ceil(pagesRemaining / maxActivePace));
-            // min pace = max days
-            maxActiveDaysRemaining = Math.max(1, Math.ceil(pagesRemaining / minActivePace));
-
-            if (maxActivePace > 0) {
-                minActiveCompletionDate = new Date();
-                minActiveCompletionDate.setDate(today.getDate() + minActiveDaysRemaining);
-            }
-            if (minActivePace > 0) {
-                maxActiveCompletionDate = new Date();
-                maxActiveCompletionDate.setDate(today.getDate() + maxActiveDaysRemaining);
-            }
+        let minActiveCompletionDate: Date | null = null
+        let maxActiveCompletionDate: Date | null = null
+        if (maxActivePace > 0) {
+            minActiveCompletionDate = new Date()
+            minActiveCompletionDate.setDate(today.getDate() + minActiveDaysRemaining)
+        }
+        if (minActivePace > 0) {
+            maxActiveCompletionDate = new Date()
+            maxActiveCompletionDate.setDate(today.getDate() + maxActiveDaysRemaining)
         }
 
         return {
@@ -390,7 +450,7 @@ export const Histogram = ({ khatm }) => {
         if (!khatm || khatm.status === 'completed' || !khatm.target_completion_date) return null
 
         let pagesRemaining = TOTAL_PAGES
-        if (forecast && typeof forecast.pagesRemaining === 'number') {
+        if (forecast && forecast.status === 'active') {
             pagesRemaining = forecast.pagesRemaining
         } else if (history && history.length > 0) {
             const maxPage = Math.max(...history.map((entry) => entry.page_number))
@@ -409,18 +469,18 @@ export const Histogram = ({ khatm }) => {
     }, [khatm, history, forecast])
 
     const totalJuzCompleted = useMemo(() => {
-        const dayLogs = {}
-        history.forEach(entry => {
+        const dayLogs: Record<string, Set<number>> = {}
+        history.forEach((entry) => {
             const dateStr = getLocalDateString(entry.read_at)
             if (!dayLogs[dateStr]) {
-                dayLogs[dateStr] = new Set()
+                dayLogs[dateStr] = new Set<number>()
             }
             dayLogs[dateStr].add(entry.page_number)
         })
 
         let count = 0
-        Object.values(dayLogs).forEach(pages => {
-            pages.forEach(page => {
+        Object.values(dayLogs).forEach((pages) => {
+            pages.forEach((page) => {
                 if (juzEndPages.includes(page)) count++
             })
         })
@@ -504,7 +564,7 @@ export const Histogram = ({ khatm }) => {
                                 Completed {totalJuzCompleted} Juz during this cycle.
                             </p>
                         </>
-                    ) : !forecast ? (
+                    ) : !forecast || forecast.status !== 'active' ? (
                         <div>
                             <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 text-left">
                                 Reading Consistency ({range === 'all' ? 'All Time' : `Last ${rangeHeadingLabel}`})
@@ -700,6 +760,7 @@ export const Histogram = ({ khatm }) => {
                         {khatm.status !== 'completed' &&
                             targetPacing &&
                             !targetPacing.isPastDue &&
+                            targetPacing.requiredPagesPerDay !== null &&
                             targetPacing.requiredPagesPerDay > 0 && (
                                 <ReferenceLine
                                     y={Number(targetPacing.requiredPagesPerDay.toFixed(1))}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Plus, X, Check } from 'lucide-react'
@@ -13,6 +13,7 @@ import {
     getPageNumber,
 } from '../lib/quran'
 import { calculateTargetPacing } from '../lib/pacing'
+import type { Khatm } from '../types/quran'
 
 export const Home = () => {
     const { user } = useAuth()
@@ -36,9 +37,14 @@ export const Home = () => {
     )
 
     const createKhatmMutation = useMutation({
-        mutationFn: (label) => createKhatm(user.id, label),
+        mutationFn: (label: string | null) => {
+            if (!user) throw new Error('User not authenticated')
+            return createKhatm(user.id, label)
+        },
         onSuccess: (newKhatm) => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            if (user) {
+                queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            }
             navigate(`/khatm/${newKhatm.id}`)
         },
         onError: (err) => {
@@ -48,7 +54,7 @@ export const Home = () => {
 
     const isCreating = createKhatmMutation.isPending
 
-    const handleCreateKhatm = async (e) => {
+    const handleCreateKhatm = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()
         if (!user) return
         createKhatmMutation.mutate(newLabel.trim() || null)
@@ -86,7 +92,7 @@ export const Home = () => {
     }
 
     // Helper to render an active Khatm card
-    const renderKhatmCard = (khatm) => {
+    const renderKhatmCard = (khatm: Khatm) => {
         const surahName = getKhatmName(khatm.khatm_number)
         const readUrl = `/read?khatmId=${khatm.id}&surah=${khatm.surah_number}&ayah=${khatm.ayah_number}`
         const currentPage = getPageNumber(khatm.surah_number, khatm.ayah_number)
@@ -208,10 +214,10 @@ export const Home = () => {
     }
 
     // Helper to render a slim completed Khatm card
-    const renderCompletedKhatmCard = (khatm) => {
+    const renderCompletedKhatmCard = (khatm: Khatm) => {
         const surahName = getKhatmName(khatm.khatm_number)
         const startDate = new Date(khatm.started_at).toLocaleDateString()
-        const endDate = new Date(khatm.completed_at).toLocaleDateString()
+        const endDate = new Date(khatm.completed_at || khatm.started_at).toLocaleDateString()
 
         return (
             <Link
@@ -246,15 +252,16 @@ export const Home = () => {
             {/* Header Area */}
             <div className="text-center space-y-4 pt-8 w-full max-w-2xl">
                 {user && (() => {
-                    const displayName = user.user_metadata?.full_name ||
-                        user.user_metadata?.name ||
+                    const displayName =
+                        (user.user_metadata?.full_name as string | undefined) ||
+                        (user.user_metadata?.name as string | undefined) ||
                         user.email?.split('@')[0] ||
-                        'there';
+                        'there'
                     return (
                         <div className="inline-flex items-center justify-center px-4 py-1.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-500/20 mb-2 font-medium text-sm shadow-sm">
                             Welcome <strong className="ml-1 tracking-tight">{displayName}</strong>!
                         </div>
-                    );
+                    )
                 })()}
                 <p className="text-lg text-slate-600 dark:text-slate-400">
                     Select a khatm below to continue reading or create a new one to begin your journey.

@@ -1,19 +1,34 @@
-import { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react'
+import { createContext, useContext, useState, useCallback, useRef, useEffect, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
-const noop = () => {}
+export type ToastType = 'success' | 'error'
 
-const ToastContext = createContext({
-    showToast: noop,
-    dismissToast: noop,
+interface ToastItem {
+    id: number
+    message: string
+    type: ToastType
+}
+
+export interface ToastContextValue {
+    showToast: (message: string, type?: ToastType, durationMs?: number) => number
+    dismissToast: (id: number) => void
+}
+
+const ToastContext = createContext<ToastContextValue>({
+    showToast: () => 0,
+    dismissToast: () => {},
 })
 
-export const ToastProvider = ({ children }) => {
-    const [toasts, setToasts] = useState([])
-    const timersRef = useRef(new Map())
+interface ToastProviderProps {
+    children: ReactNode
+}
+
+export const ToastProvider = ({ children }: ToastProviderProps) => {
+    const [toasts, setToasts] = useState<ToastItem[]>([])
+    const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
     const nextIdRef = useRef(1)
 
-    const dismissToast = useCallback((id) => {
+    const dismissToast = useCallback((id: number) => {
         const timer = timersRef.current.get(id)
         if (timer) {
             clearTimeout(timer)
@@ -22,7 +37,7 @@ export const ToastProvider = ({ children }) => {
         setToasts((prev) => prev.filter((t) => t.id !== id))
     }, [])
 
-    const showToast = useCallback((message, type = 'success', durationMs = 3500) => {
+    const showToast = useCallback((message: string, type: ToastType = 'success', durationMs = 3500) => {
         const id = nextIdRef.current++
         setToasts((prev) => [...prev, { id, message, type }])
 
@@ -91,4 +106,4 @@ export const ToastProvider = ({ children }) => {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
-export const useToast = () => useContext(ToastContext)
+export const useToast = (): ToastContextValue => useContext(ToastContext)

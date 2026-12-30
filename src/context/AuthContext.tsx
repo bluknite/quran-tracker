@@ -1,10 +1,27 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import type { User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 
-const AuthContext = createContext({})
+export interface AuthContextValue {
+    user: User | null
+    loading: boolean
+    signInWithGoogle: () => Promise<void>
+    signOut: () => Promise<void>
+}
 
-export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null)
+const AuthContext = createContext<AuthContextValue>({
+    user: null,
+    loading: true,
+    signInWithGoogle: async () => {},
+    signOut: async () => {},
+})
+
+interface AuthProviderProps {
+    children: ReactNode
+}
+
+export const AuthProvider = ({ children }: AuthProviderProps) => {
+    const [user, setUser] = useState<User | null>(null)
     const [loading, setLoading] = useState(true)
 
     useEffect(() => {
@@ -31,8 +48,8 @@ export const AuthProvider = ({ children }) => {
         const { error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-                redirectTo: redirectUrl
-            }
+                redirectTo: redirectUrl,
+            },
         })
         if (error) console.error('Sign-in error:', error.message)
     }
@@ -49,6 +66,7 @@ export const AuthProvider = ({ children }) => {
     )
 }
 
-export const useAuth = () => {
+// eslint-disable-next-line react-refresh/only-export-components
+export const useAuth = (): AuthContextValue => {
     return useContext(AuthContext)
 }

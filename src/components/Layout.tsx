@@ -4,7 +4,7 @@ import { Navbar } from './Navbar'
 import { ScrollToTop } from './ScrollToTop'
 
 export const Layout = () => {
-    const [isOnline, setIsOnline] = useState(() =>
+    const [isOnline, setIsOnline] = useState<boolean>(() =>
         typeof navigator !== 'undefined' ? navigator.onLine : true
     )
 

@@ -3,20 +3,33 @@ import { useAuth } from '../context/AuthContext'
 import { useState, useEffect, useRef } from 'react'
 import { useSettings } from '../context/SettingsContext'
 import { BookOpen, Settings, X, LogOut } from 'lucide-react'
+import type { AppTheme, ReaderTheme } from '../types/quran'
+
+const APP_THEME_OPTIONS: ReadonlyArray<{ id: AppTheme; label: string }> = [
+    { id: 'light', label: 'Light' },
+    { id: 'dark', label: 'Dark' },
+    { id: 'system', label: 'System' },
+]
+
+const READER_THEME_OPTIONS: ReadonlyArray<{ id: ReaderTheme; label: string }> = [
+    { id: 'paper', label: 'Paper' },
+    { id: 'sepia', label: 'Sepia' },
+    { id: 'night', label: 'Night' },
+]
 
 export const Navbar = () => {
     const { user, signInWithGoogle, signOut } = useAuth()
     const { theme, setTheme, showDebug, setShowDebug, readerTheme, setReaderTheme, isFocusMode } = useSettings()
     const [isSettingsOpen, setIsSettingsOpen] = useState(false)
-    const settingsRef = useRef(null)
+    const settingsRef = useRef<HTMLDivElement | null>(null)
     const location = useLocation()
     const isReading = location.pathname.startsWith('/read')
     const khatmId = new URLSearchParams(location.search).get('khatmId')
 
     // Close settings if clicked outside
     useEffect(() => {
-        const handleClickOutside = (event) => {
-            if (settingsRef.current && !settingsRef.current.contains(event.target)) {
+        const handleClickOutside = (event: MouseEvent) => {
+            if (settingsRef.current && event.target instanceof Node && !settingsRef.current.contains(event.target)) {
                 setIsSettingsOpen(false)
             }
         }
@@ -29,7 +42,7 @@ export const Navbar = () => {
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex justify-between min-h-[4rem] py-1.5 sm:py-0 relative items-center">
                     <div className="flex items-center z-10 shrink-0">
-                        <Link to={isReading && khatmId ? `/khatm/${khatmId}` : "/"} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 hover:text-emerald-500 dark:hover:text-emerald-400 transition-colors">
+                        <Link to={isReading && khatmId ? `/khatm/${khatmId}` : '/'} className="flex items-center gap-2 text-slate-700 dark:text-slate-200 hover:text-emerald-500 dark:hover:text-emerald-400 transition-colors">
                             {isReading ? (
                                 <BookOpen className="w-6 h-6" aria-hidden="true" />
                             ) : (
@@ -82,11 +95,7 @@ export const Navbar = () => {
                                                 aria-label="App theme"
                                                 className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900/70"
                                             >
-                                                {[
-                                                    { id: 'light', label: 'Light' },
-                                                    { id: 'dark', label: 'Dark' },
-                                                    { id: 'system', label: 'System' },
-                                                ].map((option) => (
+                                                {APP_THEME_OPTIONS.map((option) => (
                                                     <button
                                                         key={option.id}
                                                         type="button"
@@ -112,11 +121,7 @@ export const Navbar = () => {
                                                 aria-label="Reader appearance"
                                                 className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-900/70"
                                             >
-                                                {[
-                                                    { id: 'paper', label: 'Paper' },
-                                                    { id: 'sepia', label: 'Sepia' },
-                                                    { id: 'night', label: 'Night' },
-                                                ].map((option) => (
+                                                {READER_THEME_OPTIONS.map((option) => (
                                                     <button
                                                         key={option.id}
                                                         type="button"
@@ -154,8 +159,8 @@ export const Navbar = () => {
                                         <div className="p-4 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-100 dark:border-slate-700 border-dashed">
                                             <button
                                                 onClick={() => {
-                                                    setIsSettingsOpen(false);
-                                                    signOut();
+                                                    setIsSettingsOpen(false)
+                                                    signOut()
                                                 }}
                                                 className="w-full px-4 py-2.5 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 rounded-lg transition-colors flex justify-center items-center gap-2"
                                             >

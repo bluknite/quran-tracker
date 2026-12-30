@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, lazy, Suspense } from 'react'
+import { useEffect, useState, useMemo, lazy, Suspense, type FormEvent } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, X, Pencil, ChevronDown } from 'lucide-react'
@@ -31,15 +31,29 @@ import {
     calculateCompletedTargetSummary,
     getLocalDateString,
 } from '../lib/pacing'
+import type { BookmarkPosition, Khatm, ReadingHistoryRow } from '../types/quran'
 
 const Histogram = lazy(() =>
     import('../components/Histogram').then((module) => ({ default: module.Histogram }))
 )
 
-const formatPageRanges = (pages) => {
+interface ActivitySession {
+    id: string
+    readAt: string
+    pages: number[]
+    label: string
+}
+
+interface ManualLogInput {
+    minPage: number
+    maxPage: number
+    isoDate: string
+}
+
+const formatPageRanges = (pages: number[]): string => {
     const sorted = [...new Set(pages)].sort((a, b) => a - b)
     if (sorted.length === 0) return ''
-    const ranges = []
+    const ranges: string[] = []
     let rangeStart = sorted[0]
     let prev = sorted[0]
 
@@ -57,14 +71,16 @@ const formatPageRanges = (pages) => {
     return `${prefix} ${ranges.join(', ')}`
 }
 
-const groupHistoryIntoSessions = (entries) => {
-    const sessionMap = new Map()
+const groupHistoryIntoSessions = (entries: ReadingHistoryRow[]): ActivitySession[] => {
+    const sessionMap = new Map<string, { readAt: string; pages: number[] }>()
     entries.forEach((entry) => {
         const key = entry.read_at
-        if (!sessionMap.has(key)) {
-            sessionMap.set(key, { readAt: entry.read_at, pages: [] })
+        const existing = sessionMap.get(key)
+        if (existing) {
+            existing.pages.push(entry.page_number)
+        } else {
+            sessionMap.set(key, { readAt: entry.read_at, pages: [entry.page_number] })
         }
-        sessionMap.get(key).pages.push(entry.page_number)
     })
 
     return Array.from(sessionMap.values())
@@ -77,11 +93,11 @@ const groupHistoryIntoSessions = (entries) => {
                 label: formatPageRanges(uniquePages),
             }
         })
-        .sort((a, b) => new Date(b.readAt) - new Date(a.readAt))
+        .sort((a, b) => new Date(b.readAt).getTime() - new Date(a.readAt).getTime())
 }
 
 export const KhatmProgress = () => {
-    const { id } = useParams()
+    const { id } = useParams<{ id: string }>()
     const { user } = useAuth()
     const { showToast } = useToast()
     const navigate = useNavigate()
@@ -102,7 +118,7 @@ export const KhatmProgress = () => {
 
     // Recent Activity Log State
     const [showRecentActivity, setShowRecentActivity] = useState(false)
-    const [deletingSessionId, setDeletingSessionId] = useState(null)
+    const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null)
 
     const { data: khatmData, isLoading: loading, isFetched } = useQuery({
         ...khatmQueryOptions(id),
@@ -110,7 +126,7 @@ export const KhatmProgress = () => {
     })
 
     const isAuthorized = Boolean(khatmData && user && khatmData.user_id === user.id)
-    const khatm = isAuthorized ? khatmData : null
+    const khatm: Khatm | null = isAuthorized && khatmData ? khatmData : null
 
     useEffect(() => {
         if (user && id && isFetched && !isAuthorized) {
@@ -140,15 +156,20 @@ export const KhatmProgress = () => {
     }, [khatm])
 
     const saveLabelMutation = useMutation({
-        mutationFn: async (trimmedLabel) => {
+        mutationFn: async (trimmedLabel: string | null) => {
+            if (!khatm?.id) throw new Error('Missing khatm')
             await updateKhatmLabel(khatm.id, trimmedLabel)
             return trimmedLabel
         },
         onSuccess: (trimmedLabel) => {
-            queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
-                prev ? { ...prev, user_label: trimmedLabel } : prev
-            )
-            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            if (khatm?.id) {
+                queryClient.setQueryData<Khatm | null>(queryKeys.khatm(khatm.id), (prev) =>
+                    prev ? { ...prev, user_label: trimmedLabel } : prev
+                )
+            }
+            if (user?.id) {
+                queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            }
             setIsEditingLabel(false)
             showToast(trimmedLabel ? 'Label updated' : 'Label cleared')
         },
@@ -166,13 +187,20 @@ export const KhatmProgress = () => {
     }
 
     const updateTargetDateMutation = useMutation({
-        mutationFn: (nextDate) => updateKhatmTargetDate(khatm.id, nextDate),
+        mutationFn: (nextDate: string | null) => {
+            if (!khatm?.id) throw new Error('Missing khatm')
+            return updateKhatmTargetDate(khatm.id, nextDate)
+        },
         onSuccess: (result) => {
             const nextDate = result?.target_completion_date ?? null
-            queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
-                prev ? { ...prev, target_completion_date: nextDate } : prev
-            )
-            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            if (khatm?.id) {
+                queryClient.setQueryData<Khatm | null>(queryKeys.khatm(khatm.id), (prev) =>
+                    prev ? { ...prev, target_completion_date: nextDate } : prev
+                )
+            }
+            if (user?.id) {
+                queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            }
             setTargetDateInput(nextDate || '')
             setIsEditingTargetDate(false)
             showToast(nextDate ? 'Target finish date saved' : 'Target finish date cleared')
@@ -188,7 +216,7 @@ export const KhatmProgress = () => {
 
     const savingTargetDate = updateTargetDateMutation.isPending
 
-    const handleSaveTargetDate = (e) => {
+    const handleSaveTargetDate = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()
         if (!khatm?.id) return
         updateTargetDateMutation.mutate(targetDateInput.trim() || null)
@@ -200,7 +228,8 @@ export const KhatmProgress = () => {
     }
 
     const manualLogMutation = useMutation({
-        mutationFn: async ({ minPage, maxPage, isoDate }) => {
+        mutationFn: async ({ minPage, maxPage, isoDate }: ManualLogInput) => {
+            if (!user?.id || !khatm?.id) throw new Error('Missing user or khatm')
             await logManualPageRangeRead(user.id, khatm.id, minPage, maxPage, isoDate)
 
             // Fetch updated history into the shared cache to compute the furthest page read
@@ -209,7 +238,7 @@ export const KhatmProgress = () => {
                 staleTime: 0,
             })
 
-            let nextBookmark = null
+            let nextBookmark: BookmarkPosition | null = null
             if (historyData && historyData.length > 0) {
                 const latestPage = Math.max(...historyData.map((entry) => entry.page_number))
                 const nextPage = Math.min(latestPage + 1, 604)
@@ -227,12 +256,14 @@ export const KhatmProgress = () => {
             return { minPage, maxPage, nextBookmark }
         },
         onSuccess: ({ minPage, maxPage, nextBookmark }) => {
-            if (nextBookmark) {
-                queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
+            if (nextBookmark && khatm?.id) {
+                queryClient.setQueryData<Khatm | null>(queryKeys.khatm(khatm.id), (prev) =>
                     prev ? { ...prev, ...nextBookmark } : prev
                 )
             }
-            queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            if (user?.id) {
+                queryClient.invalidateQueries({ queryKey: queryKeys.khatms(user.id) })
+            }
             setManualStart('')
             setManualEnd('')
             showToast(
@@ -249,14 +280,14 @@ export const KhatmProgress = () => {
 
     const manualLogLoading = manualLogMutation.isPending
 
-    const handleManualSubmit = (e) => {
+    const handleManualSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()
         const start = parseInt(manualStart, 10)
         const end = parseInt(manualEnd, 10)
         if (start > 0 && end > 0 && start <= 604 && end <= 604) {
             const minPage = Math.min(start, end)
             const maxPage = Math.max(start, end)
-            const [year, month, day] = manualDate.split('-')
+            const [year, month, day] = manualDate.split('-').map(Number)
             const isoDate = new Date(year, month - 1, day, 12, 0, 0).toISOString()
             manualLogMutation.mutate({ minPage, maxPage, isoDate })
         } else {
@@ -265,7 +296,8 @@ export const KhatmProgress = () => {
     }
 
     const deleteSessionMutation = useMutation({
-        mutationFn: async (session) => {
+        mutationFn: async (session: ActivitySession) => {
+            if (!khatm?.id) throw new Error('Missing khatm')
             const updatedBookmark = await deleteReadingHistoryEntries(khatm.id, session.pages)
             return { session, updatedBookmark }
         },
@@ -273,20 +305,22 @@ export const KhatmProgress = () => {
             setDeletingSessionId(session.id)
         },
         onSuccess: ({ session, updatedBookmark }) => {
-            queryClient.setQueryData(queryKeys.khatm(khatm.id), (prev) =>
-                prev
-                    ? {
-                        ...prev,
-                        surah_number: updatedBookmark.surah_number,
-                        ayah_number: updatedBookmark.ayah_number,
-                    }
-                    : prev
-            )
-            invalidateKhatmCaches(queryClient, {
-                userId: user.id,
-                khatmId: khatm.id,
-                includeHistory: true,
-            })
+            if (khatm?.id) {
+                queryClient.setQueryData<Khatm | null>(queryKeys.khatm(khatm.id), (prev) =>
+                    prev
+                        ? {
+                            ...prev,
+                            surah_number: updatedBookmark.surah_number,
+                            ayah_number: updatedBookmark.ayah_number,
+                        }
+                        : prev
+                )
+                invalidateKhatmCaches(queryClient, {
+                    userId: user?.id,
+                    khatmId: khatm.id,
+                    includeHistory: true,
+                })
+            }
             showToast(
                 `Removed ${session.pages.length} logged ${session.pages.length === 1 ? 'page' : 'pages'}`
             )
@@ -300,7 +334,7 @@ export const KhatmProgress = () => {
         },
     })
 
-    const handleDeleteSession = (session) => {
+    const handleDeleteSession = (session: ActivitySession) => {
         if (!khatm?.id || deletingSessionId) return
         deleteSessionMutation.mutate(session)
     }
@@ -397,13 +431,16 @@ export const KhatmProgress = () => {
             </div>
 
             {isCompleted && (() => {
-                const start = new Date(khatm.started_at);
-                const end = new Date(khatm.completed_at);
-                
+                const start = new Date(khatm.started_at)
+                const end = new Date(khatm.completed_at || khatm.started_at)
+
                 // Calculate local days elapsed
-                const startLocal = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-                const endLocal = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-                const daysElapsed = Math.max(1, Math.floor((endLocal - startLocal) / (1000 * 60 * 60 * 24)) + 1);
+                const startLocal = new Date(start.getFullYear(), start.getMonth(), start.getDate())
+                const endLocal = new Date(end.getFullYear(), end.getMonth(), end.getDate())
+                const daysElapsed = Math.max(
+                    1,
+                    Math.floor((endLocal.getTime() - startLocal.getTime()) / (1000 * 60 * 60 * 24)) + 1
+                )
                 const completedTarget = calculateCompletedTargetSummary(
                     khatm.target_completion_date,
                     khatm.completed_at
@@ -662,16 +699,16 @@ export const KhatmProgress = () => {
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
                                         <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Start Page</label>
-                                        <input type="number" min="1" max="604" required value={manualStart} onChange={e => setManualStart(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="1" />
+                                        <input type="number" min="1" max="604" required value={manualStart} onChange={(e) => setManualStart(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="1" />
                                     </div>
                                     <div>
                                         <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">End Page</label>
-                                        <input type="number" min="1" max="604" required value={manualEnd} onChange={e => setManualEnd(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="10" />
+                                        <input type="number" min="1" max="604" required value={manualEnd} onChange={(e) => setManualEnd(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="10" />
                                     </div>
                                 </div>
                                 <div>
                                     <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Date Read</label>
-                                    <input type="date" required value={manualDate} onChange={e => setManualDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
+                                    <input type="date" required value={manualDate} onChange={(e) => setManualDate(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
                                 </div>
                                 <button type="submit" disabled={manualLogLoading} className="w-full py-2 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-400 dark:hover:bg-emerald-500/30 rounded-lg text-sm font-medium transition-colors mt-1 disabled:opacity-50">
                                     {manualLogLoading ? 'Saving...' : 'Save Manual Entry'}

@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, type FormEvent, type KeyboardEvent } from 'react'
 import { X } from 'lucide-react'
 import {
     TOTAL_PAGES,
@@ -9,14 +9,31 @@ import {
     getJuzNumber,
 } from '../lib/quran'
 
-const normalizeLatin = (str) => str.toLowerCase().replace(/[-'\s]+/g, '')
+type QuickJumpTab = 'surah' | 'juz' | 'page'
 
-const normalizeArabic = (str) =>
+const TABS: ReadonlyArray<{ id: QuickJumpTab; label: string }> = [
+    { id: 'surah', label: 'Surah' },
+    { id: 'juz', label: 'Juz' },
+    { id: 'page', label: 'Page' },
+]
+
+const normalizeLatin = (str: string): string => str.toLowerCase().replace(/[-'\s]+/g, '')
+
+const normalizeArabic = (str: string): string =>
     str
         .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
         .replace(/[إأآٱ]/g, 'ا')
         .replace(/ى/g, 'ي')
         .trim()
+
+export interface QuickJumpModalProps {
+    currentPage: number
+    currentSurahNumber?: number | null
+    currentJuz: number
+    savedPage?: number | null
+    onSelectPage: (pageNumber: number) => void
+    onClose: () => void
+}
 
 export const QuickJumpModal = ({
     currentPage,
@@ -25,8 +42,8 @@ export const QuickJumpModal = ({
     savedPage,
     onSelectPage,
     onClose,
-}) => {
-    const [activeTab, setActiveTab] = useState('surah')
+}: QuickJumpModalProps) => {
+    const [activeTab, setActiveTab] = useState<QuickJumpTab>('surah')
     const [surahQuery, setSurahQuery] = useState('')
     const [pageInput, setPageInput] = useState(String(currentPage))
 
@@ -34,7 +51,7 @@ export const QuickJumpModal = ({
     const allJuzs = useMemo(() => getAllJuzs(), [])
 
     useEffect(() => {
-        const handleKeyDown = (e) => {
+        const handleKeyDown = (e: globalThis.KeyboardEvent) => {
             if (e.key === 'Escape') {
                 onClose()
             }
@@ -91,30 +108,24 @@ export const QuickJumpModal = ({
         }
     }, [parsedPage])
 
-    const jumpTo = (pageNumber) => {
+    const jumpTo = (pageNumber: number) => {
         onSelectPage(pageNumber)
         onClose()
     }
 
-    const handlePageSubmit = (e) => {
+    const handlePageSubmit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()
         if (parsedPage) {
             jumpTo(parsedPage)
         }
     }
 
-    const handleSurahSearchKeyDown = (e) => {
+    const handleSurahSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Enter' && filteredSurahs.length === 1) {
             e.preventDefault()
             jumpTo(filteredSurahs[0].startPage)
         }
     }
-
-    const tabs = [
-        { id: 'surah', label: 'Surah' },
-        { id: 'juz', label: 'Juz' },
-        { id: 'page', label: 'Page' },
-    ]
 
     return (
         <div
@@ -156,7 +167,7 @@ export const QuickJumpModal = ({
                     aria-label="Jump navigation mode"
                     className="grid grid-cols-3 gap-1 p-2 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 shrink-0"
                 >
-                    {tabs.map((tab) => {
+                    {TABS.map((tab) => {
                         const isSelected = activeTab === tab.id
                         return (
                             <button
