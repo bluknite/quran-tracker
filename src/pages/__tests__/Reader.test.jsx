@@ -332,7 +332,6 @@ describe('Reader page', () => {
 
         renderReader('/read?khatmId=khatm-1&surah=2&ayah=1') // Page 2
 
-        const toggle = screen.getByRole('checkbox')
         const scrollRegion = screen.getByRole('img', { name: 'Quran Page 2' }).parentElement
 
         // Swipe right while disabled does nothing
@@ -341,7 +340,9 @@ describe('Reader page', () => {
         fireEvent.touchEnd(scrollRegion)
         expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
 
-        // Enable swipe toggle
+        // Open compact display options popover and enable swipe toggle
+        await user.click(screen.getByRole('button', { name: /reader display options/i }))
+        const toggle = screen.getByRole('checkbox')
         await user.click(toggle)
         expect(localStorage.getItem('quran_swipe_enabled')).toBe('true')
 
@@ -358,7 +359,7 @@ describe('Reader page', () => {
         expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
     })
 
-    it('switches reader appearance between Paper, Sepia, and Night and persists selection', async () => {
+    it('switches reader appearance via compact display options popover, persists selection, and closes on Escape/outside click', async () => {
         const user = userEvent.setup()
         const { container } = renderReader('/read?khatmId=khatm-1&surah=2&ayah=1')
 
@@ -367,6 +368,14 @@ describe('Reader page', () => {
 
         expect(root).toHaveAttribute('data-reader-theme', 'paper')
         expect(root.className).toContain('bg-[#fffcdd]')
+        expect(screen.queryByTestId('reader-options-popover')).not.toBeInTheDocument()
+
+        const optionsTrigger = screen.getByRole('button', { name: /reader display options/i })
+        expect(optionsTrigger).toHaveAttribute('aria-expanded', 'false')
+
+        await user.click(optionsTrigger)
+        expect(optionsTrigger).toHaveAttribute('aria-expanded', 'true')
+        expect(screen.getByTestId('reader-options-popover')).toBeInTheDocument()
 
         await user.click(screen.getByRole('button', { name: 'Sepia' }))
         expect(root).toHaveAttribute('data-reader-theme', 'sepia')
@@ -379,6 +388,17 @@ describe('Reader page', () => {
         expect(root.className).toContain('bg-[#14171d]')
         expect(pageImg.className).toContain('invert-[.91]')
         expect(localStorage.getItem('quran_tracker_reader_theme')).toBe('night')
+
+        // Pressing Escape closes the popover without entering Focus Mode
+        await user.keyboard('{Escape}')
+        expect(screen.queryByTestId('reader-options-popover')).not.toBeInTheDocument()
+        expect(optionsTrigger).toHaveAttribute('aria-expanded', 'false')
+
+        // Re-open and close via clicking outside
+        await user.click(optionsTrigger)
+        expect(screen.getByTestId('reader-options-popover')).toBeInTheDocument()
+        fireEvent.mouseDown(document.body)
+        expect(screen.queryByTestId('reader-options-popover')).not.toBeInTheDocument()
     })
 
     it('supports RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev) and preloads adjacent page images', async () => {

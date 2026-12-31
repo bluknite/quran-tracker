@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, type TouchEvent } fr
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Maximize2, SlidersHorizontal } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { useToast } from '../context/ToastContext'
@@ -60,6 +60,8 @@ export const Reader = () => {
     const [isUndoing, setIsUndoing] = useState(false)
     const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false)
     const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false)
+    const [isOptionsOpen, setIsOptionsOpen] = useState(false)
+    const optionsRef = useRef<HTMLDivElement | null>(null)
     const lastSavedPageRef = useRef<number>(currentPage)
     const isFinishingRef = useRef<boolean>(false)
 
@@ -181,7 +183,20 @@ export const Reader = () => {
         return () => setIsFocusMode(false)
     }, [setIsFocusMode])
 
-    // Desktop RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev, Escape = Close modal / Exit Focus Mode)
+    // Close compact reader display options popover when clicking outside
+    useEffect(() => {
+        if (!isOptionsOpen) return
+
+        const handleClickOutside = (event: MouseEvent) => {
+            if (optionsRef.current && event.target instanceof Node && !optionsRef.current.contains(event.target)) {
+                setIsOptionsOpen(false)
+            }
+        }
+        document.addEventListener('mousedown', handleClickOutside)
+        return () => document.removeEventListener('mousedown', handleClickOutside)
+    }, [isOptionsOpen])
+
+    // Desktop RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev, Escape = Close modal/popover / Exit Focus Mode)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
             if (isFinishConfirmOpen) {
@@ -191,6 +206,10 @@ export const Reader = () => {
                 return
             }
             if (isQuickJumpOpen || blocker.state === 'blocked') return
+            if (e.key === 'Escape' && isOptionsOpen) {
+                setIsOptionsOpen(false)
+                return
+            }
             if (e.metaKey || e.ctrlKey || e.altKey) return
 
             const target = e.target
@@ -217,7 +236,7 @@ export const Reader = () => {
 
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [goToNextPage, goToPrevPage, isQuickJumpOpen, isFinishConfirmOpen, isSaving, blocker.state, isFocusMode, setIsFocusMode])
+    }, [goToNextPage, goToPrevPage, isQuickJumpOpen, isFinishConfirmOpen, isOptionsOpen, isSaving, blocker.state, isFocusMode, setIsFocusMode])
 
     const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
         didSwipeRef.current = false
@@ -444,11 +463,14 @@ export const Reader = () => {
                         </div>
                     )}
 
-                    {/* Quick Jump Trigger (Page & Juz) */}
-                    <div className="flex items-center justify-center mt-1 sm:mt-1.5">
+                    {/* Quick Jump Trigger + Compact Reader Options Popover & Focus */}
+                    <div className="flex items-center justify-center gap-1.5 mt-1 sm:mt-1.5">
                         <button
                             type="button"
-                            onClick={() => setIsQuickJumpOpen(true)}
+                            onClick={() => {
+                                setIsOptionsOpen(false)
+                                setIsQuickJumpOpen(true)
+                            }}
                             aria-label="Jump to Surah, Juz, or Page"
                             className="font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-1.5 bg-slate-100/80 dark:bg-slate-800/80 px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700/50 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 hover:border-emerald-400/60 transition-colors cursor-pointer"
                         >
@@ -461,70 +483,97 @@ export const Reader = () => {
                             </span>
                             <ChevronDown className="w-3.5 h-3.5 text-emerald-500 shrink-0" aria-hidden="true" />
                         </button>
+
+                        {/* Compact Reader Display Options Popover */}
+                        <div className="relative" ref={optionsRef}>
+                            <button
+                                type="button"
+                                onClick={() => setIsOptionsOpen((prev) => !prev)}
+                                aria-label="Reader display options"
+                                aria-expanded={isOptionsOpen}
+                                title="Reader appearance & touch options"
+                                className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full border text-[10px] sm:text-xs font-semibold leading-none transition-colors cursor-pointer ${
+                                    isOptionsOpen
+                                        ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-400/70 text-emerald-700 dark:text-emerald-300'
+                                        : 'bg-slate-100/80 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/50 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 hover:border-emerald-400/60'
+                                }`}
+                            >
+                                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span className="hidden sm:inline">{activeTheme.label}</span>
+                            </button>
+
+                            {isOptionsOpen && (
+                                <div
+                                    data-testid="reader-options-popover"
+                                    className="absolute left-1/2 -translate-x-1/2 sm:left-auto sm:right-0 sm:translate-x-0 top-full mt-2 w-60 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-3 text-left z-50 space-y-3"
+                                >
+                                    <div>
+                                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">
+                                            Reader Appearance
+                                        </p>
+                                        <div
+                                            role="group"
+                                            aria-label="Reader appearance"
+                                            className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 dark:bg-slate-900/70 p-0.5"
+                                        >
+                                            {READER_THEME_OPTIONS.map((option) => {
+                                                const isSelected = readerTheme === option.id
+                                                return (
+                                                    <button
+                                                        key={option.id}
+                                                        type="button"
+                                                        aria-pressed={isSelected}
+                                                        onClick={() => setReaderTheme(option.id)}
+                                                        className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                                                            isSelected
+                                                                ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                                        }`}
+                                                    >
+                                                        {option.label}
+                                                    </button>
+                                                )
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {isTouchDevice && (
+                                        <label className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-700/70 cursor-pointer">
+                                            <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+                                                Swipe to turn pages
+                                            </span>
+                                            <span className="relative inline-flex items-center shrink-0">
+                                                <input
+                                                    type="checkbox"
+                                                    className="sr-only peer"
+                                                    checked={isSwipeEnabled}
+                                                    onChange={(e) => setIsSwipeEnabled(e.target.checked)}
+                                                />
+                                                <span className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-500 shadow-inner"></span>
+                                            </span>
+                                        </label>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* 1-Click Focus Mode Trigger */}
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setIsOptionsOpen(false)
+                                setIsFocusMode(true)
+                            }}
+                            aria-label="Enter focus mode"
+                            title="Enter focus mode"
+                            className="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700/50 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 hover:border-emerald-400/60 text-[10px] sm:text-xs font-semibold leading-none text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                        >
+                            <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span className="hidden sm:inline">Focus</span>
+                        </button>
                     </div>
                 </div>,
                 navbarPortalTarget
-            )}
-
-            {/* Reader Toolbar (Appearance + Focus Mode + Touch Swipe) */}
-            {!isFocusMode && (
-                <div className="w-full bg-slate-50/90 dark:bg-slate-800/80 border-b border-slate-200/60 dark:border-slate-700/50 py-1.5 px-4 shadow-xs flex justify-center z-10 shrink-0">
-                    <div className="w-full max-w-5xl flex flex-wrap items-center justify-between gap-2 px-1 sm:px-4">
-                        <div
-                            role="group"
-                            aria-label="Reader appearance"
-                            className="inline-flex items-center rounded-lg bg-slate-200/70 dark:bg-slate-900/70 p-0.5"
-                        >
-                            {READER_THEME_OPTIONS.map((option) => {
-                                const isSelected = readerTheme === option.id
-                                return (
-                                    <button
-                                        key={option.id}
-                                        type="button"
-                                        aria-pressed={isSelected}
-                                        onClick={() => setReaderTheme(option.id)}
-                                        className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                                            isSelected
-                                                ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-xs'
-                                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                                        }`}
-                                    >
-                                        {option.label}
-                                    </button>
-                                )
-                            })}
-                        </div>
-
-                        <div className="flex items-center gap-3">
-                            {isTouchDevice && (
-                                <label className="inline-flex items-center gap-2 cursor-pointer">
-                                    <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                                        Swipe
-                                    </span>
-                                    <span className="relative inline-flex items-center">
-                                        <input
-                                            type="checkbox"
-                                            className="sr-only peer"
-                                            checked={isSwipeEnabled}
-                                            onChange={(e) => setIsSwipeEnabled(e.target.checked)}
-                                        />
-                                        <span className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all dark:border-slate-600 peer-checked:bg-emerald-500 shadow-inner"></span>
-                                    </span>
-                                </label>
-                            )}
-
-                            <button
-                                type="button"
-                                onClick={() => setIsFocusMode(true)}
-                                aria-label="Enter focus mode"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-lg text-slate-600 dark:text-slate-300 bg-slate-200/70 hover:bg-slate-200 dark:bg-slate-900/70 dark:hover:bg-slate-700 transition-colors"
-                            >
-                                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>Focus</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
             )}
 
             {/* Floating Focus Mode Controls */}
@@ -623,7 +672,7 @@ export const Reader = () => {
                     alt={`Quran Page ${currentPage}`}
                     onClick={handlePageTap}
                     className={`max-h-full w-full max-w-5xl object-contain cursor-pointer transition-[filter] duration-300 ${
-                        isFocusMode ? '' : 'pt-4 pb-28'
+                        isFocusMode ? '' : 'pt-2 pb-28'
                     } ${activeTheme.imageClass}`}
                 />
             </div>
