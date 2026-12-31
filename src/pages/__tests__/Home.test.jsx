@@ -7,6 +7,7 @@ import { TestQueryProvider } from '../../test/queryTestUtils'
 
 const mockAuthState = {
     user: null,
+    signInWithGoogle: vi.fn(),
 }
 
 const { fetchKhatmsMock, createKhatmMock } = vi.hoisted(() => ({
@@ -40,20 +41,59 @@ function renderHome(queryClient) {
 describe('Home dashboard', () => {
     beforeEach(() => {
         mockAuthState.user = null
+        mockAuthState.signInWithGoogle = vi.fn()
         fetchKhatmsMock.mockReset()
         createKhatmMock.mockReset()
     })
 
-    it('renders unauthenticated landing view with anonymous read option', async () => {
+    it('renders unauthenticated landing hero with Sign In with Google CTA and anonymous read option', async () => {
+        const user = userEvent.setup()
         renderHome()
 
         await waitFor(() => {
             expect(screen.getByText(/Welcome to/i)).toBeInTheDocument()
         })
 
+        const signInButton = screen.getByRole('button', { name: /sign in with google/i })
+        await user.click(signInButton)
+        expect(mockAuthState.signInWithGoogle).toHaveBeenCalledTimes(1)
+
         const readLink = screen.getByRole('link', { name: /just read anonymously/i })
         expect(readLink).toHaveAttribute('href', '/read')
         expect(fetchKhatmsMock).not.toHaveBeenCalled()
+    })
+
+    it('renders layout-matching skeleton loader while fetching Khatms', () => {
+        mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+        fetchKhatmsMock.mockReturnValue(new Promise(() => {}))
+
+        renderHome()
+
+        expect(screen.getByRole('status', { name: /loading your khatms/i })).toBeInTheDocument()
+    })
+
+    it('shows contextual empty-state cards when signed-in user has no active Khatms', async () => {
+        mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+        fetchKhatmsMock.mockResolvedValue([
+            {
+                id: 'khatm-done-1',
+                khatm_number: 1,
+                user_label: null,
+                status: 'completed',
+                surah_number: 1,
+                ayah_number: 1,
+                created_at: '2026-01-01T12:00:00.000Z',
+                started_at: '2026-01-01T12:00:00.000Z',
+                last_read_at: '2026-01-20T12:00:00.000Z',
+                completed_at: '2026-01-20T12:00:00.000Z',
+            },
+        ])
+
+        renderHome()
+
+        expect(await screen.findByText('Ready for your next Khatm?')).toBeInTheDocument()
+        expect(screen.getByTestId('empty-active-khatms')).toHaveTextContent(/completed 1 Khatm so far/i)
+        expect(screen.getByRole('button', { name: /start new khatm/i })).toBeInTheDocument()
     })
 
     it('displays greeting, active Khatms with progress metrics, and completed Khatms', async () => {
@@ -255,6 +295,7 @@ describe('Home dashboard', () => {
         renderHome()
 
         await waitFor(() => {
+            expect(screen.getByText('Start your first Khatm')).toBeInTheDocument()
             expect(screen.getByRole('button', { name: /start new khatm/i })).toBeInTheDocument()
         })
 

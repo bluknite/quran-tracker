@@ -377,4 +377,12 @@ describe('KhatmProgress page', () => {
         expect(await screen.findByText('Pages 4–5')).toBeInTheDocument()
         expect(fetchReadingHistoryMock).not.toHaveBeenCalled()
     })
+
+    it('renders a layout-matching skeleton loader while fetching Khatm progress', () => {
+        getKhatmMock.mockReturnValue(new Promise(() => {}))
+
+        renderKhatmProgress('khatm-loading')
+
+        expect(screen.getByRole('status', { name: /loading khatm progress/i })).toBeInTheDocument()
+    })
 })

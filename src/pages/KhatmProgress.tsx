@@ -346,9 +346,60 @@ export const KhatmProgress = () => {
 
     if (user && loading) {
         return (
-            <div className="flex items-center justify-center h-full text-slate-500">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500 mr-3"></div>
-                Loading Progress...
+            <div
+                role="status"
+                aria-label="Loading Khatm progress"
+                className="flex flex-col items-center justify-start max-w-2xl mx-auto space-y-8 pb-16 px-4 sm:px-0 animate-pulse"
+            >
+                <span className="sr-only">Loading Progress...</span>
+
+                {/* Back link skeleton */}
+                <div className="w-full pt-6 flex justify-start">
+                    <div className="h-4 w-32 rounded-md bg-slate-200 dark:bg-slate-800" />
+                </div>
+
+                {/* Title & label skeleton */}
+                <div className="flex flex-col items-center gap-3 w-full">
+                    <div className="h-9 w-52 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-5 w-36 rounded-lg bg-slate-100 dark:bg-slate-800/70" />
+                </div>
+
+                {/* Main Progress Card skeleton */}
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-8 w-full space-y-6">
+                    <div className="h-6 w-40 mx-auto rounded-lg bg-slate-200 dark:bg-slate-800" />
+                    <div className="flex flex-col gap-4">
+                        {[0, 1, 2].map((idx) => (
+                            <div
+                                key={idx}
+                                className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-xl space-y-3"
+                            >
+                                <div className="flex justify-between items-center">
+                                    <div className="h-4 w-24 rounded bg-slate-200 dark:bg-slate-700" />
+                                    <div className="h-5 w-10 rounded bg-slate-200 dark:bg-slate-700" />
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700/70" />
+                            </div>
+                        ))}
+                    </div>
+                    <div className="h-14 w-full rounded-xl bg-emerald-500/20 dark:bg-emerald-500/15" />
+                </div>
+
+                {/* Histogram skeleton */}
+                <div className="w-full space-y-3">
+                    <div className="flex justify-between items-center px-2">
+                        <div className="h-4 w-44 rounded bg-slate-200 dark:bg-slate-800" />
+                        <div className="h-6 w-24 rounded-md bg-slate-100 dark:bg-slate-800" />
+                    </div>
+                    <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 h-64 w-full flex items-end justify-between gap-2 pt-10">
+                        {[35, 60, 25, 80, 50, 45, 70, 30, 65, 90, 40, 55].map((heightPct, idx) => (
+                            <div
+                                key={idx}
+                                className="flex-1 rounded-t bg-slate-100 dark:bg-slate-800"
+                                style={{ height: `${heightPct}%` }}
+                            />
+                        ))}
+                    </div>
+                </div>
             </div>
         )
     }

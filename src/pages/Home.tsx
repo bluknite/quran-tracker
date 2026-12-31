@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Plus, X, Check, ChevronDown } from 'lucide-react'
+import { BookOpen, Plus, X, Check, ChevronDown, LogIn, Sparkles } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { createKhatm } from '../lib/db'
 import { khatmsQueryOptions, queryKeys } from '../lib/queries'
@@ -26,7 +26,7 @@ const getCompletedDurationDays = (startedAt: string, completedAt: string | null)
 }
 
 export const Home = () => {
-    const { user } = useAuth()
+    const { user, signInWithGoogle } = useAuth()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const [newLabel, setNewLabel] = useState('')
@@ -77,31 +77,108 @@ export const Home = () => {
 
     if (user && isLoading) {
         return (
-            <div className="flex items-center justify-center h-full text-slate-500">
-                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500 mr-3"></div>
-                Loading your Khatms...
+            <div
+                role="status"
+                aria-label="Loading your Khatms"
+                className="flex flex-col items-center max-w-4xl mx-auto space-y-12 pb-16 px-4 sm:px-0 animate-pulse"
+            >
+                <span className="sr-only">Loading your Khatms...</span>
+
+                {/* Header skeleton */}
+                <div className="flex flex-col items-center space-y-4 pt-8 w-full max-w-2xl">
+                    <div className="h-8 w-44 rounded-full bg-emerald-100/70 dark:bg-emerald-500/15" />
+                    <div className="h-5 w-80 max-w-full rounded-lg bg-slate-200 dark:bg-slate-800" />
+                </div>
+
+                {/* Active Khatms skeleton grid */}
+                <div className="w-full">
+                    <div className="flex items-center gap-3 mb-6 px-2">
+                        <div className="w-8 h-8 rounded-full bg-emerald-100/70 dark:bg-emerald-500/15" />
+                        <div className="h-7 w-40 rounded-lg bg-slate-200 dark:bg-slate-800" />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {[0, 1].map((idx) => (
+                            <div
+                                key={idx}
+                                className="flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 relative overflow-hidden space-y-4"
+                            >
+                                <div className="absolute top-0 left-0 w-1 h-full bg-emerald-500/30" />
+                                <div className="flex justify-between items-start">
+                                    <div className="h-6 w-36 rounded-md bg-slate-200 dark:bg-slate-800" />
+                                    <div className="h-6 w-14 rounded-md bg-emerald-100/70 dark:bg-emerald-500/15" />
+                                </div>
+                                <div className="h-4 w-28 rounded bg-slate-100 dark:bg-slate-800/70" />
+                                <div className="space-y-3 pt-1">
+                                    <div className="space-y-1.5">
+                                        <div className="flex justify-between">
+                                            <div className="h-3 w-20 rounded bg-slate-100 dark:bg-slate-800" />
+                                            <div className="h-3 w-8 rounded bg-slate-100 dark:bg-slate-800" />
+                                        </div>
+                                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800" />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <div className="flex justify-between">
+                                            <div className="h-3 w-24 rounded bg-slate-100 dark:bg-slate-800" />
+                                            <div className="h-3 w-8 rounded bg-slate-100 dark:bg-slate-800" />
+                                        </div>
+                                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800" />
+                                    </div>
+                                </div>
+                                <div className="pt-4 border-t border-slate-100 dark:border-slate-800/50">
+                                    <div className="h-10 w-full rounded-xl bg-emerald-500/20 dark:bg-emerald-500/15" />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
             </div>
         )
     }
 
     if (!user) {
         return (
-            <div className="flex flex-col items-center justify-center h-full max-w-2xl mx-auto text-center space-y-8">
-                <div className="space-y-4 mb-4">
+            <div className="min-h-[calc(100dvh-4rem)] flex flex-col items-center justify-center max-w-2xl mx-auto text-center px-4 py-12 space-y-8">
+                <div className="flex flex-col items-center space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shadow-sm">
+                        <BookOpen className="w-7 h-7" aria-hidden="true" />
+                    </div>
                     <h1 className="text-4xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                         Welcome to <span className="text-emerald-500">Quran Tracker</span>
                     </h1>
-                    <p className="text-lg text-slate-600 dark:text-slate-400">
-                        Sign in to start tracking your Quran recitation.
+                    <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg leading-relaxed">
+                        Track your Khatm progress, daily reading streaks, and resume right where you left off across devices.
                     </p>
                 </div>
-                <Link
-                    to="/read"
-                    className="px-8 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium rounded-full shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-2 group"
-                >
-                    <BookOpen className="w-5 h-5 opacity-70 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
-                    Just Read Anonymously
-                </Link>
+
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 w-full sm:w-auto">
+                    <button
+                        type="button"
+                        onClick={signInWithGoogle}
+                        className="w-full sm:w-auto px-8 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-full shadow-md shadow-emerald-500/25 hover:shadow-emerald-500/40 transition-all hover:-translate-y-0.5 flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                        <LogIn className="w-5 h-5" aria-hidden="true" />
+                        Sign In with Google
+                    </button>
+                    <Link
+                        to="/read"
+                        className="w-full sm:w-auto px-8 py-3.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium rounded-full shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-2 group"
+                    >
+                        <BookOpen className="w-5 h-5 opacity-70 group-hover:opacity-100 transition-opacity" aria-hidden="true" />
+                        Just Read Anonymously
+                    </Link>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span className="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+                        Page-by-Page Mushaf
+                    </span>
+                    <span className="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+                        Daily Streaks &amp; Goals
+                    </span>
+                    <span className="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800">
+                        Offline-Ready PWA
+                    </span>
+                </div>
             </div>
         )
     }
@@ -310,23 +387,62 @@ export const Home = () => {
             {/* Create New Khatm & Anonymous Read Section */}
             <div className="w-full flex flex-col items-center gap-4">
                 {!showCreateForm ? (
-                    <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto mt-2">
-                        <button
-                            onClick={() => setShowCreateForm(true)}
-                            className="px-8 py-3.5 bg-white dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-500 font-medium rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 w-full sm:w-auto"
+                    activeKhatms.length === 0 ? (
+                        <div
+                            data-testid="empty-active-khatms"
+                            className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center shadow-sm relative overflow-hidden"
                         >
-                            <Plus className="w-5 h-5" aria-hidden="true" />
-                            Start New Khatm
-                        </button>
+                            <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-400 to-teal-500" />
+                            <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4">
+                                <Sparkles className="w-6 h-6" aria-hidden="true" />
+                            </div>
+                            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+                                {completedKhatms.length > 0
+                                    ? 'Ready for your next Khatm?'
+                                    : 'Start your first Khatm'}
+                            </h2>
+                            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+                                {completedKhatms.length > 0
+                                    ? `You've completed ${completedKhatms.length} ${completedKhatms.length === 1 ? 'Khatm' : 'Khatms'} so far. Begin a fresh cycle whenever you're ready.`
+                                    : 'Track your Surah, Juz, and daily reading pace across sessions — or open the Mushaf to read freely anytime.'}
+                            </p>
+                            <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCreateForm(true)}
+                                    className="w-full sm:w-auto px-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold rounded-xl shadow-sm shadow-emerald-500/25 transition-all hover:-translate-y-0.5 flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                    <Plus className="w-5 h-5" aria-hidden="true" />
+                                    Start New Khatm
+                                </button>
+                                <Link
+                                    to="/read"
+                                    className="w-full sm:w-auto px-6 py-3 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium rounded-xl transition-all flex items-center justify-center gap-2"
+                                >
+                                    <BookOpen className="w-5 h-5 opacity-70" aria-hidden="true" />
+                                    Just Read
+                                </Link>
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto mt-2">
+                            <button
+                                onClick={() => setShowCreateForm(true)}
+                                className="px-8 py-3.5 bg-white dark:bg-slate-900 border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-500 font-medium rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 w-full sm:w-auto"
+                            >
+                                <Plus className="w-5 h-5" aria-hidden="true" />
+                                Start New Khatm
+                            </button>
 
-                        <Link
-                            to="/read"
-                            className="px-8 py-3.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium rounded-2xl transition-all flex items-center justify-center gap-2 w-full sm:w-auto"
-                        >
-                            <BookOpen className="w-5 h-5 opacity-70" aria-hidden="true" />
-                            Just Read
-                        </Link>
-                    </div>
+                            <Link
+                                to="/read"
+                                className="px-8 py-3.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 dark:hover:border-emerald-500 text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 font-medium rounded-2xl transition-all flex items-center justify-center gap-2 w-full sm:w-auto"
+                            >
+                                <BookOpen className="w-5 h-5 opacity-70" aria-hidden="true" />
+                                Just Read
+                            </Link>
+                        </div>
+                    )
                 ) : (
                     <div className="w-full bg-white dark:bg-slate-900 rounded-2xl shadow-xl shadow-slate-200/50 dark:shadow-none border border-slate-100 dark:border-slate-800 p-6 md:p-8 relative overflow-hidden animate-fade-in mt-2">
                         <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-400 to-teal-500"></div>
