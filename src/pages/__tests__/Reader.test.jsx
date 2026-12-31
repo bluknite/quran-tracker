@@ -431,7 +431,7 @@ describe('Reader page', () => {
         expect(focusViewport.className).toContain('items-center')
         expect(focusViewport.className).toContain('pt-[calc(3.25rem+env(safe-area-inset-top))]')
         expect(focusViewport.className).toContain('pb-[calc(3.25rem+env(safe-area-inset-bottom))]')
-        expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /← next/i })).not.toBeInTheDocument()
         expect(screen.getByRole('button', { name: /exit focus mode/i })).toBeInTheDocument()
 
         // Exit via Escape key -> restores standard scrollable layout
@@ -439,12 +439,58 @@ describe('Reader page', () => {
         expect(root).toHaveAttribute('data-focus-mode', 'false')
         expect(root.className).not.toContain('fixed')
         expect(focusViewport.className).not.toContain('items-center')
-        expect(screen.getByRole('button', { name: /next/i })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /← next/i })).toBeInTheDocument()
 
         // Tap page image to enter Focus Mode, then click Exit Focus button
         await user.click(screen.getByRole('img', { name: 'Quran Page 22' }))
         expect(root).toHaveAttribute('data-focus-mode', 'true')
         await user.click(screen.getByRole('button', { name: /exit focus mode/i }))
         expect(root).toHaveAttribute('data-focus-mode', 'false')
+    })
+
+    it('supports Focus Mode edge-tap navigation, subtle Page/Juz pill, and quick-saving unsaved pages', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22, Juz 2
+
+        // Enter Focus Mode
+        await user.click(screen.getByRole('button', { name: /enter focus mode/i }))
+
+        const focusPill = screen.getByTestId('focus-page-pill')
+        expect(focusPill).toHaveTextContent('Page 22 · Juz 2')
+        expect(screen.queryByRole('button', { name: /save \d+ unsaved/i })).not.toBeInTheDocument()
+
+        // Left edge tap (RTL Next) -> Page 23 and shows 1 unsaved badge
+        await user.click(screen.getByTestId('focus-edge-next'))
+        expect(screen.getByRole('img', { name: 'Quran Page 23' })).toBeInTheDocument()
+        expect(focusPill).toHaveTextContent('Page 23 · Juz 2')
+        const unsavedButton = screen.getByRole('button', { name: /save 1 unsaved page/i })
+        expect(unsavedButton).toHaveTextContent('1 unsaved')
+
+        // Quick-save right from Focus Mode
+        await user.click(unsavedButton)
+        await waitFor(() => {
+            expect(logPageRangeReadMock).toHaveBeenCalledWith('user-1', 'khatm-1', 22, 22)
+        })
+        await waitFor(() => {
+            expect(screen.queryByRole('button', { name: /save \d+ unsaved/i })).not.toBeInTheDocument()
+        })
+
+        // Right edge tap (RTL Prev) -> Page 22
+        await user.click(screen.getByTestId('focus-edge-prev'))
+        expect(screen.getByRole('img', { name: 'Quran Page 22' })).toBeInTheDocument()
+
+        // Clicking top-left Page/Juz pill opens Quick-Jump without exiting Focus Mode
+        await user.click(screen.getByText('Page 22 · Juz 2'))
+        expect(screen.getByRole('dialog')).toHaveTextContent(/Jump to Location/i)
+
+        // Jump to Page 1 -> Previous edge zone disabled
+        await user.click(screen.getByRole('tab', { name: 'Page' }))
+        const pageInput = screen.getByLabelText(/page number/i)
+        await user.clear(pageInput)
+        await user.type(pageInput, '1')
+        await user.click(screen.getByRole('button', { name: /go to page/i }))
+        expect(screen.getByRole('img', { name: 'Quran Page 1' })).toBeInTheDocument()
+        expect(screen.getByTestId('focus-edge-prev')).toBeDisabled()
+        expect(screen.getByTestId('focus-edge-next')).toBeEnabled()
     })
 })

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, type TouchEvent } fr
 import { createPortal } from 'react-dom'
 import { useSearchParams, useNavigate, useBlocker } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Maximize2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Maximize2 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useSettings } from '../context/SettingsContext'
 import { useToast } from '../context/ToastContext'
@@ -253,6 +253,14 @@ export const Reader = () => {
             return
         }
         setIsFocusMode((prev) => !prev)
+    }
+
+    const handleEdgeTap = (action: () => void) => {
+        if (didSwipeRef.current) {
+            didSwipeRef.current = false
+            return
+        }
+        action()
     }
 
     const persistCurrentProgress = async () => {
@@ -519,16 +527,52 @@ export const Reader = () => {
                 </div>
             )}
 
-            {/* Floating Exit Focus Mode Pill */}
+            {/* Floating Focus Mode Controls */}
             {isFocusMode && (
-                <button
-                    type="button"
-                    onClick={() => setIsFocusMode(false)}
-                    aria-label="Exit focus mode"
-                    className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-50 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/75 text-white hover:bg-slate-900 backdrop-blur-md shadow-md transition-opacity"
-                >
-                    Exit Focus
-                </button>
+                <>
+                    <div
+                        data-testid="focus-page-pill"
+                        className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-[max(0.75rem,env(safe-area-inset-left))] z-50 flex items-center gap-1.5"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setIsQuickJumpOpen(true)}
+                            aria-label="Jump to Surah, Juz, or Page"
+                            className="px-3 py-1.5 rounded-full text-xs font-medium bg-slate-900/45 hover:bg-slate-900/70 text-white/90 backdrop-blur-md shadow-xs transition-colors tabular-nums cursor-pointer"
+                        >
+                            Page {currentPage} · Juz {currentJuz}
+                        </button>
+                        {hasUnsavedProgress && (
+                            <button
+                                type="button"
+                                onClick={() => (currentPage === 604 ? setIsFinishConfirmOpen(true) : saveProgress())}
+                                disabled={isSaving}
+                                aria-label={
+                                    currentPage === 604
+                                        ? 'Finish Khatm'
+                                        : `Save ${unsavedPages} unsaved ${unsavedPages === 1 ? 'page' : 'pages'}`
+                                }
+                                title={
+                                    currentPage === 604
+                                        ? 'Complete your Khatm'
+                                        : `Tap to save ${unsavedPages} ${unsavedPages === 1 ? 'page' : 'pages'}`
+                                }
+                                className="px-2.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-600/80 hover:bg-emerald-600 text-white backdrop-blur-md shadow-xs transition-colors tabular-nums disabled:opacity-60 cursor-pointer"
+                            >
+                                {isSaving ? 'Saved!' : `${unsavedPages} unsaved`}
+                            </button>
+                        )}
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setIsFocusMode(false)}
+                        aria-label="Exit focus mode"
+                        className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-50 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-900/75 text-white hover:bg-slate-900 backdrop-blur-md shadow-md transition-opacity"
+                    >
+                        Exit Focus
+                    </button>
+                </>
             )}
 
             {/* Reader Container (Scrollable Region) */}
@@ -542,6 +586,38 @@ export const Reader = () => {
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
             >
+                {isFocusMode && (
+                    <>
+                        {/* Left 20% edge tap zone -> Next page (RTL) */}
+                        <button
+                            type="button"
+                            data-testid="focus-edge-next"
+                            aria-label="Next page"
+                            disabled={currentPage === 604}
+                            onClick={() => handleEdgeTap(goToNextPage)}
+                            className="absolute top-[calc(3.25rem+env(safe-area-inset-top))] bottom-0 left-0 w-[20%] z-10 flex items-center justify-start pl-3 sm:pl-5 bg-transparent border-0 focus:outline-none cursor-pointer disabled:pointer-events-none opacity-0 [@media(hover:hover)]:hover:opacity-100 transition-opacity"
+                        >
+                            <span className="p-2 rounded-full bg-slate-900/45 text-white/90 backdrop-blur-sm shadow-sm">
+                                <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+                            </span>
+                        </button>
+
+                        {/* Right 20% edge tap zone -> Previous page (RTL) */}
+                        <button
+                            type="button"
+                            data-testid="focus-edge-prev"
+                            aria-label="Previous page"
+                            disabled={currentPage === 1}
+                            onClick={() => handleEdgeTap(goToPrevPage)}
+                            className="absolute top-[calc(3.25rem+env(safe-area-inset-top))] bottom-0 right-0 w-[20%] z-10 flex items-center justify-end pr-3 sm:pr-5 bg-transparent border-0 focus:outline-none cursor-pointer disabled:pointer-events-none opacity-0 [@media(hover:hover)]:hover:opacity-100 transition-opacity"
+                        >
+                            <span className="p-2 rounded-full bg-slate-900/45 text-white/90 backdrop-blur-sm shadow-sm">
+                                <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                            </span>
+                        </button>
+                    </>
+                )}
+
                 <img
                     src={imageUrl}
                     alt={`Quran Page ${currentPage}`}
