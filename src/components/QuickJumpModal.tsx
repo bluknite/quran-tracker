@@ -129,7 +129,7 @@ export const QuickJumpModal = ({
 
     return (
         <div
-            className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm sm:p-4"
+            className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm sm:p-4 animate-fade-in"
             role="dialog"
             aria-modal="true"
             aria-labelledby="quick-jump-title"
@@ -137,7 +137,7 @@ export const QuickJumpModal = ({
                 if (e.target === e.currentTarget) onClose()
             }}
         >
-            <div className="w-full sm:max-w-lg max-h-[82vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden text-left">
+            <div className="w-full sm:max-w-lg max-h-[82vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden text-left pb-[env(safe-area-inset-bottom)] sm:pb-0 animate-modal-in">
                 {/* Header */}
                 <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
                     <div>

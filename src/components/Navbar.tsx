@@ -78,7 +78,7 @@ export const Navbar = () => {
 
                             {/* Slide-out Menu */}
                             {isSettingsOpen && (
-                                <div className="absolute right-0 top-14 mt-1 w-72 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-left z-50 animate-in slide-in-from-top-2 fade-in duration-200 origin-top-right">
+                                <div className="absolute right-0 top-14 mt-1 w-72 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-left z-50 animate-popover-in origin-top-right">
                                     <div className="flex justify-between items-center p-4 border-b border-slate-100 dark:border-slate-700">
                                         <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Settings</h3>
                                         <button onClick={() => setIsSettingsOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors p-1 bg-slate-50 dark:bg-slate-700 rounded-md" aria-label="Close settings">

@@ -504,14 +504,17 @@ export const Reader = () => {
             {navbarPortalTarget && createPortal(
                 <div className="text-center pointer-events-auto flex flex-col items-center justify-center -mt-0.5 mx-2 py-1 w-full">
                     {activeSurahMeta && (
-                        <div className="font-semibold text-slate-800 dark:text-slate-100 leading-tight flex items-center justify-center gap-1.5 sm:gap-2">
-                            <span className="text-sm sm:text-base tracking-tight">{activeSurahMeta.englishName}</span>
-                            <span className="text-slate-300 dark:text-slate-600 font-light ml-0.5 sm:ml-1">•</span>
-                            <span className="text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide pt-0.5 mt-0.5">
+                        <div className="font-semibold text-slate-800 dark:text-slate-100 leading-tight flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
+                            <span className="text-sm sm:text-base tracking-tight truncate">{activeSurahMeta.englishName}</span>
+                            <span className="hidden sm:inline text-slate-300 dark:text-slate-600 font-light ml-0.5 sm:ml-1" aria-hidden="true">•</span>
+                            <span
+                                data-testid="reader-ayah-count"
+                                className="hidden sm:inline text-[10px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wide pt-0.5 mt-0.5 shrink-0"
+                            >
                                 {activeSurahMeta.numberOfAyahs} Ayahs
                             </span>
-                            <span className="text-slate-300 dark:text-slate-600 font-light ml-0.5 sm:ml-1">•</span>
-                            <span className="text-sm sm:text-base font-arabic pt-1">{activeSurahMeta.name}</span>
+                            <span className="text-slate-300 dark:text-slate-600 font-light ml-0.5 sm:ml-1 shrink-0" aria-hidden="true">•</span>
+                            <span className="text-sm sm:text-base font-arabic pt-1 shrink-0" dir="rtl">{activeSurahMeta.name}</span>
                         </div>
                     )}
 
@@ -557,7 +560,7 @@ export const Reader = () => {
                             {isOptionsOpen && (
                                 <div
                                     data-testid="reader-options-popover"
-                                    className="absolute left-1/2 -translate-x-1/2 sm:left-auto sm:right-0 sm:translate-x-0 top-full mt-2 w-60 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-3 text-left z-50 space-y-3"
+                                    className="absolute left-1/2 -translate-x-1/2 sm:left-auto sm:right-0 sm:translate-x-0 top-full mt-2 w-60 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 p-3 text-left z-50 space-y-3 animate-popover-in origin-top sm:origin-top-right"
                                 >
                                     <div>
                                         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5">
@@ -727,7 +730,7 @@ export const Reader = () => {
                         className={`absolute inset-0 flex items-center justify-center pointer-events-none px-4 ${
                             isFocusMode
                                 ? 'pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
-                                : 'pt-2 pb-28'
+                                : 'pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))]'
                         }`}
                     >
                         <div
@@ -763,7 +766,7 @@ export const Reader = () => {
                         className={`absolute inset-0 z-20 flex items-center justify-center px-4 ${
                             isFocusMode
                                 ? 'pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
-                                : 'pt-2 pb-28'
+                                : 'pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))]'
                         }`}
                     >
                         <div className={`w-full max-w-sm rounded-2xl border p-6 text-center shadow-sm ${activeTheme.shimmerSurfaceClass}`}>
@@ -799,13 +802,16 @@ export const Reader = () => {
                     }}
                     className={`max-h-full w-full max-w-5xl object-contain cursor-pointer transition-[filter,opacity] duration-200 ease-out ${
                         isPageLoaded ? 'opacity-100' : 'opacity-0'
-                    } ${isFocusMode ? '' : 'pt-2 pb-28'} ${activeTheme.imageClass}`}
+                    } ${isFocusMode ? '' : 'pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))]'} ${activeTheme.imageClass}`}
                 />
             </div>
 
             {/* Bottom Utility Bar (Sticky) */}
             {!isFocusMode && (
-                <div className="fixed bottom-0 left-0 right-0 w-full flex justify-between items-center gap-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg p-4 px-4 sm:px-8 shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50 border-t border-slate-200/50 dark:border-slate-700/50">
+                <div
+                    data-testid="reader-bottom-bar"
+                    className="fixed bottom-0 left-0 right-0 w-full flex justify-between items-center gap-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg pt-4 px-4 sm:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50 border-t border-slate-200/50 dark:border-slate-700/50"
+                >
                     <button
                         onClick={goToNextPage}
                         disabled={currentPage === 604}
@@ -912,7 +918,7 @@ export const Reader = () => {
 
                 return (
                     <div
-                        className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+                        className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-fade-in"
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="finish-khatm-title"
@@ -922,7 +928,7 @@ export const Reader = () => {
                             }
                         }}
                     >
-                        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 text-left">
+                        <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 text-left animate-modal-in">
                             <h2
                                 id="finish-khatm-title"
                                 className="text-lg font-bold text-slate-900 dark:text-slate-100"
@@ -961,12 +967,12 @@ export const Reader = () => {
             {/* Unsaved Progress Leave Guard Modal */}
             {blocker.state === 'blocked' && (
                 <div
-                    className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-fade-in"
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="unsaved-progress-title"
                 >
-                    <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 text-left">
+                    <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 text-left animate-modal-in">
                         <h2
                             id="unsaved-progress-title"
                             className="text-lg font-bold text-slate-900 dark:text-slate-100"

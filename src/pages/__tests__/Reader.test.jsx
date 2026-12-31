@@ -575,4 +575,16 @@ describe('Reader page', () => {
         expect(screen.queryByTestId('page-load-shimmer')).not.toBeInTheDocument()
         expect(retriedImg.className).toContain('opacity-100')
     })
+
+    it('hides Ayah count on narrow mobile headers and applies PWA safe-area bottom inset to the sticky bar', () => {
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Al-Baqara, 286 Ayahs
+
+        const ayahCount = screen.getByTestId('reader-ayah-count')
+        expect(ayahCount).toHaveTextContent('286 Ayahs')
+        expect(ayahCount.className).toContain('hidden')
+        expect(ayahCount.className).toContain('sm:inline')
+
+        const bottomBar = screen.getByTestId('reader-bottom-bar')
+        expect(bottomBar.className).toContain('pb-[max(1rem,env(safe-area-inset-bottom))]')
+    })
 })
