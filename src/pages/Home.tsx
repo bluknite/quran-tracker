@@ -80,7 +80,7 @@ export const Home = () => {
             <div
                 role="status"
                 aria-label="Loading your Khatms"
-                className="flex flex-col items-center max-w-4xl mx-auto space-y-12 pb-16 px-4 sm:px-0 animate-pulse"
+                className="w-full flex flex-col items-center max-w-4xl mx-auto space-y-12 pb-16 px-4 sm:px-0 animate-pulse"
             >
                 <span className="sr-only">Loading your Khatms...</span>
 
@@ -137,7 +137,7 @@ export const Home = () => {
 
     if (!user) {
         return (
-            <div className="min-h-[calc(100dvh-4rem)] flex flex-col items-center justify-center max-w-2xl mx-auto text-center px-4 py-12 space-y-8">
+            <div className="w-full flex-1 flex flex-col items-center justify-center max-w-2xl mx-auto text-center px-4 py-12 space-y-8">
                 <div className="flex flex-col items-center space-y-4">
                     <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shadow-sm">
                         <BookOpen className="w-7 h-7" aria-hidden="true" />
@@ -349,7 +349,7 @@ export const Home = () => {
     }
 
     return (
-        <div className="flex flex-col items-center h-full max-w-4xl mx-auto space-y-12 pb-16 px-4 sm:px-0">
+        <div className="w-full flex flex-col items-center h-full max-w-4xl mx-auto space-y-12 pb-16 px-4 sm:px-0">
             {/* Header Area */}
             <div className="text-center space-y-4 pt-8 w-full max-w-2xl">
                 {user && (() => {

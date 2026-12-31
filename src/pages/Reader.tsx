@@ -495,8 +495,8 @@ export const Reader = () => {
         <div
             data-reader-theme={readerTheme}
             data-focus-mode={isFocusMode ? 'true' : 'false'}
-            className={`flex flex-col w-full overflow-hidden transition-colors duration-300 ${activeTheme.containerClass} ${
-                isFocusMode ? 'fixed inset-0 z-40 h-dvh' : 'h-full'
+            className={`flex flex-col w-full transition-colors duration-300 ${activeTheme.containerClass} ${
+                isFocusMode ? 'fixed inset-0 z-40 h-dvh overflow-hidden' : 'flex-1'
             }`}
         >
 
@@ -684,7 +684,7 @@ export const Reader = () => {
                 className={`flex-1 min-h-0 w-full flex justify-center custom-scrollbar relative ${
                     isFocusMode
                         ? 'items-center overflow-hidden pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
-                        : 'overflow-y-auto'
+                        : 'items-start'
                 }`}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
@@ -730,7 +730,7 @@ export const Reader = () => {
                         className={`absolute inset-0 flex items-center justify-center pointer-events-none px-4 ${
                             isFocusMode
                                 ? 'pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
-                                : 'pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))]'
+                                : 'py-2'
                         }`}
                     >
                         <div
@@ -766,7 +766,7 @@ export const Reader = () => {
                         className={`absolute inset-0 z-20 flex items-center justify-center px-4 ${
                             isFocusMode
                                 ? 'pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
-                                : 'pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))]'
+                                : 'py-2'
                         }`}
                     >
                         <div className={`w-full max-w-sm rounded-2xl border p-6 text-center shadow-sm ${activeTheme.shimmerSurfaceClass}`}>
@@ -800,9 +800,9 @@ export const Reader = () => {
                     onError={() => {
                         setErrorPage(currentPage)
                     }}
-                    className={`max-h-full w-full max-w-5xl object-contain cursor-pointer transition-[filter,opacity] duration-200 ease-out ${
+                    className={`w-full max-w-5xl object-contain cursor-pointer transition-[filter,opacity] duration-200 ease-out ${
                         isPageLoaded ? 'opacity-100' : 'opacity-0'
-                    } ${isFocusMode ? '' : 'pt-2 pb-[calc(7rem+env(safe-area-inset-bottom))]'} ${activeTheme.imageClass}`}
+                    } ${isFocusMode ? 'max-h-full' : 'h-auto pt-2'} ${activeTheme.imageClass}`}
                 />
             </div>
 
@@ -810,7 +810,7 @@ export const Reader = () => {
             {!isFocusMode && (
                 <div
                     data-testid="reader-bottom-bar"
-                    className="fixed bottom-0 left-0 right-0 w-full flex justify-between items-center gap-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg pt-4 px-4 sm:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50 border-t border-slate-200/50 dark:border-slate-700/50"
+                    className="sticky bottom-0 w-full flex justify-between items-center gap-4 bg-white/80 dark:bg-slate-800/80 backdrop-blur-lg pt-4 px-4 sm:px-8 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-1px_3px_rgba(0,0,0,0.1)] z-50 border-t border-slate-200/50 dark:border-slate-700/50"
                 >
                     <button
                         onClick={goToNextPage}

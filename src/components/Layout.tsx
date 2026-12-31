@@ -21,7 +21,7 @@ export const Layout = () => {
     }, [])
 
     return (
-        <div className="min-h-screen flex flex-col bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300">
+        <div className="min-h-dvh flex flex-col bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-sans transition-colors duration-300">
             <ScrollToTop />
             <Navbar />
             {!isOnline && (
@@ -32,7 +32,7 @@ export const Layout = () => {
                     You&apos;re offline — cached Mushaf pages remain readable; saving progress requires a connection.
                 </div>
             )}
-            <main className="flex-1 w-full relative">
+            <main className="flex-1 w-full relative flex flex-col">
                 <Suspense
                     fallback={
                         <div className="flex items-center justify-center py-20 text-slate-500">

@@ -353,7 +353,7 @@ export const KhatmProgress = () => {
             <div
                 role="status"
                 aria-label="Loading Khatm progress"
-                className="flex flex-col items-center justify-start max-w-2xl mx-auto space-y-8 pb-16 px-4 sm:px-0 animate-pulse"
+                className="w-full flex flex-col items-center justify-start max-w-2xl mx-auto space-y-8 pb-16 px-4 sm:px-0 animate-pulse"
             >
                 <span className="sr-only">Loading Progress...</span>
 
@@ -431,7 +431,7 @@ export const KhatmProgress = () => {
     const completedJuzCount = isCompleted ? TOTAL_JUZS : Math.max(0, (currentJuz ?? 1) - 1)
 
     return (
-        <div className="flex flex-col items-center justify-start h-full max-w-2xl mx-auto space-y-8 pb-16 px-4 sm:px-0">
+        <div className="w-full flex flex-col items-center justify-start h-full max-w-2xl mx-auto space-y-8 pb-16 px-4 sm:px-0">
             {/* Header Back Button */}
             <div className="w-full pt-6 flex justify-start">
                 <Link to="/" className="text-sm font-medium text-slate-500 dark:text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400 transition-colors flex items-center">

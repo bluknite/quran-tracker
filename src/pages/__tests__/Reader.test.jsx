@@ -576,15 +576,25 @@ describe('Reader page', () => {
         expect(retriedImg.className).toContain('opacity-100')
     })
 
-    it('hides Ayah count on narrow mobile headers and applies PWA safe-area bottom inset to the sticky bar', () => {
-        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Al-Baqara, 286 Ayahs
+    it('hides Ayah count on narrow mobile headers and uses a sticky in-flow footer with PWA safe-area bottom inset', () => {
+        const { container } = renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Al-Baqara, 286 Ayahs
 
         const ayahCount = screen.getByTestId('reader-ayah-count')
         expect(ayahCount).toHaveTextContent('286 Ayahs')
         expect(ayahCount.className).toContain('hidden')
         expect(ayahCount.className).toContain('sm:inline')
 
+        const root = container.querySelector('[data-focus-mode]')
+        expect(root.className).not.toContain('overflow-hidden')
+
+        const pageImg = screen.getByRole('img', { name: 'Quran Page 22' })
+        expect(pageImg.className).toContain('h-auto')
+        expect(pageImg.className).not.toMatch(/\bpb-/)
+
         const bottomBar = screen.getByTestId('reader-bottom-bar')
+        expect(bottomBar.className).toContain('sticky')
+        expect(bottomBar.className).toContain('bottom-0')
+        expect(bottomBar.className).not.toContain('fixed')
         expect(bottomBar.className).toContain('pb-[max(1rem,env(safe-area-inset-bottom))]')
     })
 })
