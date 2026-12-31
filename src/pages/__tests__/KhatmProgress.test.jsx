@@ -385,4 +385,66 @@ describe('KhatmProgress page', () => {
 
         expect(screen.getByRole('status', { name: /loading khatm progress/i })).toBeInTheDocument()
     })
+
+    it('renders a display-only 30-Juz visual progress map with completed, active, and upcoming states', async () => {
+        getKhatmMock.mockResolvedValue({
+            id: 'khatm-juz-map',
+            user_id: 'user-1',
+            khatm_number: 1,
+            user_label: 'Daily',
+            status: 'active',
+            surah_number: 18,
+            ayah_number: 1, // Surah Al-Kahf, Juz 15 -> 14 completed, 15 active, 16-30 upcoming
+            started_at: '2026-03-01T12:00:00.000Z',
+            created_at: '2026-03-01T12:00:00.000Z',
+            completed_at: null,
+        })
+
+        renderKhatmProgress('khatm-juz-map')
+
+        const map = await screen.findByTestId('juz-progress-map')
+        expect(map).toHaveTextContent('Juz Progress')
+        expect(map).toHaveTextContent('14 / 30 completed')
+
+        // Display-only: zero buttons or links inside the 30-Juz map
+        expect(map.querySelectorAll('button, a')).toHaveLength(0)
+
+        for (let juz = 1; juz <= 30; juz++) {
+            const tile = screen.getByTestId(`juz-tile-${juz}`)
+            if (juz < 15) {
+                expect(tile).toHaveAttribute('data-juz-status', 'completed')
+                expect(tile.className).toContain('bg-emerald-500')
+            } else if (juz === 15) {
+                expect(tile).toHaveAttribute('data-juz-status', 'active')
+                expect(tile.className).toContain('bg-amber-100')
+            } else {
+                expect(tile).toHaveAttribute('data-juz-status', 'upcoming')
+                expect(tile.className).toContain('bg-slate-100')
+            }
+        }
+    })
+
+    it('marks all 30 Juz tiles as completed on finished Khatms', async () => {
+        getKhatmMock.mockResolvedValue({
+            id: 'khatm-juz-done',
+            user_id: 'user-1',
+            khatm_number: 2,
+            user_label: null,
+            status: 'completed',
+            surah_number: 1,
+            ayah_number: 1,
+            started_at: '2026-03-01T12:00:00.000Z',
+            created_at: '2026-03-01T12:00:00.000Z',
+            completed_at: '2026-03-20T12:00:00.000Z',
+        })
+
+        renderKhatmProgress('khatm-juz-done')
+
+        const map = await screen.findByTestId('juz-progress-map')
+        expect(map).toHaveTextContent('30 / 30 completed')
+
+        for (let juz = 1; juz <= 30; juz++) {
+            expect(screen.getByTestId(`juz-tile-${juz}`)).toHaveAttribute('data-juz-status', 'completed')
+        }
+    })
 })

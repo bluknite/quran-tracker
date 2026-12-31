@@ -19,6 +19,8 @@ import {
 } from '../lib/queries'
 import {
     TOTAL_PAGES,
+    TOTAL_JUZS,
+    getAllJuzs,
     getKhatmName,
     getJuzNumber,
     getPageNumber,
@@ -344,6 +346,8 @@ export const KhatmProgress = () => {
         return getJuzNumber(khatm.surah_number, khatm.ayah_number)
     }, [khatm])
 
+    const allJuzs = useMemo(() => getAllJuzs(), [])
+
     if (user && loading) {
         return (
             <div
@@ -384,6 +388,22 @@ export const KhatmProgress = () => {
                     <div className="h-14 w-full rounded-xl bg-emerald-500/20 dark:bg-emerald-500/15" />
                 </div>
 
+                {/* 30-Juz Map skeleton */}
+                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-5 sm:p-6 w-full space-y-4">
+                    <div className="flex justify-between items-center">
+                        <div className="h-4 w-28 rounded bg-slate-200 dark:bg-slate-800" />
+                        <div className="h-3.5 w-24 rounded bg-slate-100 dark:bg-slate-800" />
+                    </div>
+                    <div className="grid grid-cols-6 sm:grid-cols-10 gap-1.5 sm:gap-2">
+                        {Array.from({ length: TOTAL_JUZS }, (_, idx) => (
+                            <div
+                                key={idx}
+                                className="h-8 rounded-lg bg-slate-100 dark:bg-slate-800"
+                            />
+                        ))}
+                    </div>
+                </div>
+
                 {/* Histogram skeleton */}
                 <div className="w-full space-y-3">
                     <div className="flex justify-between items-center px-2">
@@ -408,6 +428,7 @@ export const KhatmProgress = () => {
 
     const isCompleted = khatm.status === 'completed'
     const surahName = getKhatmName(khatm.khatm_number)
+    const completedJuzCount = isCompleted ? TOTAL_JUZS : Math.max(0, (currentJuz ?? 1) - 1)
 
     return (
         <div className="flex flex-col items-center justify-start h-full max-w-2xl mx-auto space-y-8 pb-16 px-4 sm:px-0">
@@ -769,6 +790,80 @@ export const KhatmProgress = () => {
                     </div>
                 </div>
             )}
+
+            {/* 30-Juz Visual Progress Map (Display-Only) */}
+            <section
+                aria-label="30-Juz progress overview"
+                data-testid="juz-progress-map"
+                className="w-full bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 shadow-sm p-5 sm:p-6"
+            >
+                <div className="flex items-center justify-between gap-2 mb-4">
+                    <h2 className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                        Juz Progress
+                    </h2>
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                        {completedJuzCount} / {TOTAL_JUZS} completed
+                    </span>
+                </div>
+
+                <div className="grid grid-cols-6 sm:grid-cols-10 gap-1.5 sm:gap-2">
+                    {allJuzs.map((juz) => {
+                        const status: 'completed' | 'active' | 'upcoming' = isCompleted
+                            ? 'completed'
+                            : currentJuz !== null && juz.number < currentJuz
+                                ? 'completed'
+                                : currentJuz !== null && juz.number === currentJuz
+                                    ? 'active'
+                                    : 'upcoming'
+
+                        const statusLabel =
+                            status === 'completed'
+                                ? 'Completed'
+                                : status === 'active'
+                                    ? 'In progress'
+                                    : 'Upcoming'
+
+                        const tileClasses =
+                            status === 'completed'
+                                ? 'bg-emerald-500 dark:bg-emerald-600 text-white border-emerald-500 dark:border-emerald-500/80 shadow-xs'
+                                : status === 'active'
+                                    ? 'bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-400 dark:border-amber-400/80 ring-2 ring-amber-400/30 dark:ring-amber-400/25 font-bold'
+                                    : 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-500 border-slate-200/70 dark:border-slate-700/60'
+
+                        return (
+                            <div
+                                key={juz.number}
+                                data-testid={`juz-tile-${juz.number}`}
+                                data-juz-status={status}
+                                aria-label={`Juz ${juz.number}: ${statusLabel}`}
+                                title={`Juz ${juz.number} · ${juz.surahEnglishName} (pp. ${juz.startPage}–${juz.endPage}) · ${statusLabel}`}
+                                className={`h-8 sm:h-9 rounded-lg border flex items-center justify-center text-xs font-semibold tabular-nums select-none transition-colors ${tileClasses}`}
+                            >
+                                {juz.number}
+                            </div>
+                        )
+                    })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 mt-3.5 text-[11px] text-slate-400 dark:text-slate-500">
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 dark:bg-emerald-600" aria-hidden="true" />
+                        Completed
+                    </span>
+                    {!isCompleted && (
+                        <>
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="w-2.5 h-2.5 rounded-xs bg-amber-100 dark:bg-amber-500/25 border border-amber-400" aria-hidden="true" />
+                                Current
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="w-2.5 h-2.5 rounded-xs bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" aria-hidden="true" />
+                                Upcoming
+                            </span>
+                        </>
+                    )}
+                </div>
+            </section>
 
             <div className="w-full">
                 {/* Dynamically scope the histogram payload directly to this Khatm ID! */}
