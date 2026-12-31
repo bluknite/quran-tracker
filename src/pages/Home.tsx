@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { BookOpen, Plus, X, Check } from 'lucide-react'
+import { BookOpen, Plus, X, Check, ChevronDown } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { createKhatm } from '../lib/db'
 import { khatmsQueryOptions, queryKeys } from '../lib/queries'
@@ -15,12 +15,23 @@ import {
 import { calculateTargetPacing } from '../lib/pacing'
 import type { Khatm } from '../types/quran'
 
+const INITIAL_COMPLETED_VISIBLE = 6
+
+const getCompletedDurationDays = (startedAt: string, completedAt: string | null): number => {
+    const start = new Date(startedAt)
+    const end = new Date(completedAt || startedAt)
+    const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())
+    const endUtc = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate())
+    return Math.max(1, Math.floor((endUtc - startUtc) / 86400000) + 1)
+}
+
 export const Home = () => {
     const { user } = useAuth()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const [newLabel, setNewLabel] = useState('')
     const [showCreateForm, setShowCreateForm] = useState(false)
+    const [showAllCompleted, setShowAllCompleted] = useState(false)
 
     const { data: khatms = [], isLoading } = useQuery({
         ...khatmsQueryOptions(user?.id),
@@ -35,6 +46,10 @@ export const Home = () => {
         () => khatms.filter((k) => k.status === 'completed'),
         [khatms]
     )
+    const hasMoreCompleted = completedKhatms.length > INITIAL_COMPLETED_VISIBLE
+    const visibleCompletedKhatms = showAllCompleted
+        ? completedKhatms
+        : completedKhatms.slice(0, INITIAL_COMPLETED_VISIBLE)
 
     const createKhatmMutation = useMutation({
         mutationFn: (label: string | null) => {
@@ -218,6 +233,7 @@ export const Home = () => {
         const surahName = getKhatmName(khatm.khatm_number)
         const startDate = new Date(khatm.started_at).toLocaleDateString()
         const endDate = new Date(khatm.completed_at || khatm.started_at).toLocaleDateString()
+        const durationDays = getCompletedDurationDays(khatm.started_at, khatm.completed_at)
 
         return (
             <Link
@@ -240,9 +256,17 @@ export const Home = () => {
                     )}
                 </div>
 
-                <span className="text-xs text-slate-400 dark:text-slate-500 shrink-0 tabular-nums">
-                    {startDate} - {endDate}
-                </span>
+                <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                    <span className="text-xs text-slate-400 dark:text-slate-500">
+                        {startDate} - {endDate}
+                    </span>
+                    <span
+                        title={`Completed in ${durationDays} ${durationDays === 1 ? 'day' : 'days'}`}
+                        className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                    >
+                        {durationDays}d
+                    </span>
+                </div>
             </Link>
         )
     }
@@ -346,8 +370,28 @@ export const Home = () => {
                         Completed {completedKhatms.length} {completedKhatms.length === 1 ? 'Khatm' : 'Khatms'}
                     </h2>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 opacity-85 hover:opacity-100 transition-opacity">
-                        {completedKhatms.map(renderCompletedKhatmCard)}
+                        {visibleCompletedKhatms.map(renderCompletedKhatmCard)}
                     </div>
+                    {hasMoreCompleted && (
+                        <div className="mt-4 flex justify-center">
+                            <button
+                                type="button"
+                                onClick={() => setShowAllCompleted((prev) => !prev)}
+                                aria-expanded={showAllCompleted}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 bg-slate-100/80 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 border border-slate-200/70 dark:border-slate-700/70 rounded-xl transition-colors"
+                            >
+                                <span>
+                                    {showAllCompleted
+                                        ? 'Show fewer'
+                                        : `Show all ${completedKhatms.length} completed`}
+                                </span>
+                                <ChevronDown
+                                    className={`w-3.5 h-3.5 transition-transform ${showAllCompleted ? 'rotate-180' : ''}`}
+                                    aria-hidden="true"
+                                />
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

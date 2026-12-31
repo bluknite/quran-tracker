@@ -110,7 +110,9 @@ describe('Home dashboard', () => {
         expect(screen.getByText('Completed 1 Khatm')).toBeInTheDocument()
         expect(screen.getByText('Al-Faatiha')).toBeInTheDocument()
         expect(screen.getByText(`${doneStartDate} - ${doneEndDate}`)).toBeInTheDocument()
+        expect(screen.getByText('29d')).toBeInTheDocument()
         expect(screen.queryByText('Completed')).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument()
 
         // Active Khatm has a 1-click Resume Reading link; completed Khatm does not
         const resumeLinks = screen.getAllByRole('link', { name: /resume reading/i })
@@ -122,7 +124,7 @@ describe('Home dashboard', () => {
         expect(screen.getByRole('link', { name: /Al-Faatiha/i })).toHaveAttribute('href', '/khatm/khatm-done')
     })
 
-    it('pluralizes the completed Khatms title and renders slim cards with optional labels and date ranges', async () => {
+    it('pluralizes the completed Khatms title and renders slim cards with optional labels, date ranges, and durations', async () => {
         mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
         fetchKhatmsMock.mockResolvedValue([
             {
@@ -132,10 +134,10 @@ describe('Home dashboard', () => {
                 status: 'completed',
                 surah_number: 1,
                 ayah_number: 1,
-                created_at: '2025-03-01T00:00:00.000Z',
-                started_at: '2025-03-01T00:00:00.000Z',
-                last_read_at: '2025-03-30T00:00:00.000Z',
-                completed_at: '2025-03-30T00:00:00.000Z',
+                created_at: '2025-03-01T12:00:00.000Z',
+                started_at: '2025-03-01T12:00:00.000Z',
+                last_read_at: '2025-03-30T12:00:00.000Z',
+                completed_at: '2025-03-30T12:00:00.000Z',
             },
             {
                 id: 'khatm-done-2',
@@ -144,10 +146,10 @@ describe('Home dashboard', () => {
                 status: 'completed',
                 surah_number: 1,
                 ayah_number: 1,
-                created_at: '2025-04-01T00:00:00.000Z',
-                started_at: '2025-04-02T00:00:00.000Z',
-                last_read_at: '2025-05-15T00:00:00.000Z',
-                completed_at: '2025-05-15T00:00:00.000Z',
+                created_at: '2025-04-01T12:00:00.000Z',
+                started_at: '2025-04-02T12:00:00.000Z',
+                last_read_at: '2025-05-15T12:00:00.000Z',
+                completed_at: '2025-05-15T12:00:00.000Z',
             },
         ])
 
@@ -157,15 +159,62 @@ describe('Home dashboard', () => {
         expect(screen.getByText('(Ramadan 2025)')).toBeInTheDocument()
         expect(
             screen.getByText(
-                `${new Date('2025-03-01T00:00:00.000Z').toLocaleDateString()} - ${new Date('2025-03-30T00:00:00.000Z').toLocaleDateString()}`
+                `${new Date('2025-03-01T12:00:00.000Z').toLocaleDateString()} - ${new Date('2025-03-30T12:00:00.000Z').toLocaleDateString()}`
             )
         ).toBeInTheDocument()
+        expect(screen.getByText('30d')).toBeInTheDocument()
         expect(
             screen.getByText(
-                `${new Date('2025-04-02T00:00:00.000Z').toLocaleDateString()} - ${new Date('2025-05-15T00:00:00.000Z').toLocaleDateString()}`
+                `${new Date('2025-04-02T12:00:00.000Z').toLocaleDateString()} - ${new Date('2025-05-15T12:00:00.000Z').toLocaleDateString()}`
             )
         ).toBeInTheDocument()
+        expect(screen.getByText('44d')).toBeInTheDocument()
         expect(screen.queryByText('Completed')).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument()
+    })
+
+    it('collapses completed Khatms beyond the most recent 6 behind an expandable toggle', async () => {
+        const user = userEvent.setup()
+        mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
+
+        const eightCompleted = Array.from({ length: 8 }, (_, idx) => ({
+            id: `khatm-done-${idx + 1}`,
+            khatm_number: idx + 1,
+            user_label: `Cycle ${idx + 1}`,
+            status: 'completed',
+            surah_number: 1,
+            ayah_number: 1,
+            created_at: `2025-0${idx + 1}-01T12:00:00.000Z`,
+            started_at: `2025-0${idx + 1}-01T12:00:00.000Z`,
+            last_read_at: `2025-0${idx + 1}-15T12:00:00.000Z`,
+            completed_at: `2025-0${idx + 1}-15T12:00:00.000Z`,
+        }))
+
+        fetchKhatmsMock.mockResolvedValue(eightCompleted)
+
+        renderHome()
+
+        expect(await screen.findByText('Completed 8 Khatms')).toBeInTheDocument()
+
+        // Only first 6 are visible initially
+        expect(screen.getByText('(Cycle 1)')).toBeInTheDocument()
+        expect(screen.getByText('(Cycle 6)')).toBeInTheDocument()
+        expect(screen.queryByText('(Cycle 7)')).not.toBeInTheDocument()
+        expect(screen.queryByText('(Cycle 8)')).not.toBeInTheDocument()
+
+        const toggleButton = screen.getByRole('button', { name: /show all 8 completed/i })
+        expect(toggleButton).toHaveAttribute('aria-expanded', 'false')
+
+        // Expand -> all 8 visible
+        await user.click(toggleButton)
+        expect(screen.getByText('(Cycle 7)')).toBeInTheDocument()
+        expect(screen.getByText('(Cycle 8)')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /show fewer/i })).toHaveAttribute('aria-expanded', 'true')
+
+        // Collapse again -> back to 6 visible
+        await user.click(screen.getByRole('button', { name: /show fewer/i }))
+        expect(screen.queryByText('(Cycle 7)')).not.toBeInTheDocument()
+        expect(screen.queryByText('(Cycle 8)')).not.toBeInTheDocument()
     })
 
     it('navigates straight to the reader when clicking Resume Reading on an active Khatm card', async () => {
