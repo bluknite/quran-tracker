@@ -16,6 +16,9 @@ interface ReaderThemeConfig {
     label: string
     containerClass: string
     imageClass: string
+    shimmerSurfaceClass: string
+    shimmerBarClass: string
+    shimmerTextClass: string
 }
 
 const READER_THEMES: Record<ReaderTheme, ReaderThemeConfig> = {
@@ -23,18 +26,45 @@ const READER_THEMES: Record<ReaderTheme, ReaderThemeConfig> = {
         label: 'Paper',
         containerClass: 'bg-[#fffcdd]',
         imageClass: '',
+        shimmerSurfaceClass: 'bg-[#f6f1c9]/80 border-[#e7dfaa]/80',
+        shimmerBarClass: 'bg-[#e7dfaa]/85',
+        shimmerTextClass: 'text-amber-900/60',
     },
     sepia: {
         label: 'Sepia',
         containerClass: 'bg-[#efe4c8]',
         imageClass: 'mix-blend-multiply sepia-[.25] brightness-95 contrast-95',
+        shimmerSurfaceClass: 'bg-[#e4d5b0]/80 border-[#d5c295]/85',
+        shimmerBarClass: 'bg-[#d2be90]/85',
+        shimmerTextClass: 'text-amber-950/65',
     },
     night: {
         label: 'Night',
         containerClass: 'bg-[#14171d]',
         imageClass: 'invert-[.91] hue-rotate-180 brightness-95 contrast-95',
+        shimmerSurfaceClass: 'bg-slate-900/80 border-slate-800',
+        shimmerBarClass: 'bg-slate-800',
+        shimmerTextClass: 'text-slate-400',
     },
 }
+
+const SHIMMER_LINE_WIDTHS = [
+    'w-10/12',
+    'w-full',
+    'w-full',
+    'w-11/12',
+    'w-full',
+    'w-full',
+    'w-11/12',
+    'w-full',
+    'w-full',
+    'w-10/12',
+    'w-full',
+    'w-full',
+    'w-11/12',
+    'w-full',
+    'w-3/4',
+] as const
 
 const READER_THEME_OPTIONS: ReadonlyArray<{ id: ReaderTheme; label: string }> = [
     { id: 'paper', label: 'Paper' },
@@ -61,9 +91,31 @@ export const Reader = () => {
     const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false)
     const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false)
     const [isOptionsOpen, setIsOptionsOpen] = useState(false)
+    const [loadedPage, setLoadedPage] = useState<number | null>(null)
+    const [errorPage, setErrorPage] = useState<number | null>(null)
+    const [retryCount, setRetryCount] = useState(0)
     const optionsRef = useRef<HTMLDivElement | null>(null)
     const lastSavedPageRef = useRef<number>(currentPage)
     const isFinishingRef = useRef<boolean>(false)
+
+    const isPageLoaded = loadedPage === currentPage
+    const hasLoadError = errorPage === currentPage
+
+    const handleImageRef = useCallback(
+        (node: HTMLImageElement | null) => {
+            if (node && node.complete && node.naturalWidth > 0) {
+                setLoadedPage(currentPage)
+                setErrorPage((prev) => (prev === currentPage ? null : prev))
+            }
+        },
+        [currentPage]
+    )
+
+    const handleRetryImage = useCallback(() => {
+        setErrorPage(null)
+        setLoadedPage(null)
+        setRetryCount((c) => c + 1)
+    }, [])
 
     const { data: readingHistory } = useQuery({
         ...readingHistoryQueryOptions(khatmId),
@@ -667,13 +719,87 @@ export const Reader = () => {
                     </>
                 )}
 
+                {!isPageLoaded && !hasLoadError && (
+                    <div
+                        data-testid="page-load-shimmer"
+                        role="status"
+                        aria-label={`Loading Quran Page ${currentPage}`}
+                        className={`absolute inset-0 flex items-center justify-center pointer-events-none px-4 ${
+                            isFocusMode
+                                ? 'pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
+                                : 'pt-2 pb-28'
+                        }`}
+                    >
+                        <div
+                            className={`h-full max-h-[820px] max-w-full aspect-[5/8] rounded-xl border p-6 sm:p-8 flex flex-col justify-between animate-pulse ${activeTheme.shimmerSurfaceClass}`}
+                        >
+                            {/* Ornamental Surah header bar */}
+                            <div className="flex items-center justify-center">
+                                <div className={`h-5 w-2/5 rounded-full ${activeTheme.shimmerBarClass}`} />
+                            </div>
+
+                            {/* 15-line Madani Mushaf shimmer bars */}
+                            <div className="flex-1 flex flex-col justify-evenly py-4 gap-2">
+                                {SHIMMER_LINE_WIDTHS.map((widthClass, idx) => (
+                                    <div
+                                        key={idx}
+                                        className={`h-2.5 sm:h-3 rounded-full mx-auto ${widthClass} ${activeTheme.shimmerBarClass}`}
+                                    />
+                                ))}
+                            </div>
+
+                            {/* Subtle page footer */}
+                            <div className={`text-center text-xs font-medium tracking-wide tabular-nums ${activeTheme.shimmerTextClass}`}>
+                                Page {currentPage}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {hasLoadError && (
+                    <div
+                        data-testid="page-load-error"
+                        role="alert"
+                        className={`absolute inset-0 z-20 flex items-center justify-center px-4 ${
+                            isFocusMode
+                                ? 'pt-[calc(3.25rem+env(safe-area-inset-top))] pb-[calc(3.25rem+env(safe-area-inset-bottom))]'
+                                : 'pt-2 pb-28'
+                        }`}
+                    >
+                        <div className={`w-full max-w-sm rounded-2xl border p-6 text-center shadow-sm ${activeTheme.shimmerSurfaceClass}`}>
+                            <p className={`text-sm font-semibold mb-1 ${activeTheme.shimmerTextClass}`}>
+                                Couldn&apos;t load Page {currentPage}
+                            </p>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                                Check your connection and try again.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={handleRetryImage}
+                                className="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+                            >
+                                Retry
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 <img
+                    key={`${currentPage}-${retryCount}`}
+                    ref={handleImageRef}
                     src={imageUrl}
                     alt={`Quran Page ${currentPage}`}
                     onClick={handlePageTap}
-                    className={`max-h-full w-full max-w-5xl object-contain cursor-pointer transition-[filter] duration-300 ${
-                        isFocusMode ? '' : 'pt-2 pb-28'
-                    } ${activeTheme.imageClass}`}
+                    onLoad={() => {
+                        setLoadedPage(currentPage)
+                        setErrorPage((prev) => (prev === currentPage ? null : prev))
+                    }}
+                    onError={() => {
+                        setErrorPage(currentPage)
+                    }}
+                    className={`max-h-full w-full max-w-5xl object-contain cursor-pointer transition-[filter,opacity] duration-200 ease-out ${
+                        isPageLoaded ? 'opacity-100' : 'opacity-0'
+                    } ${isFocusMode ? '' : 'pt-2 pb-28'} ${activeTheme.imageClass}`}
                 />
             </div>
 

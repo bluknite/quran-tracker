@@ -513,4 +513,66 @@ describe('Reader page', () => {
         expect(screen.getByTestId('focus-edge-prev')).toBeDisabled()
         expect(screen.getByTestId('focus-edge-next')).toBeEnabled()
     })
+
+    it('displays a theme-matched Mushaf shimmer while loading and fades the page scan in once loaded', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+        const page22Img = screen.getByRole('img', { name: 'Quran Page 22' })
+        const shimmer = screen.getByTestId('page-load-shimmer')
+
+        expect(shimmer).toHaveAttribute('role', 'status')
+        expect(shimmer).toHaveAttribute('aria-label', 'Loading Quran Page 22')
+        expect(shimmer).toHaveTextContent('Page 22')
+        expect(shimmer.firstElementChild.className).toContain('bg-[#f6f1c9]/80')
+        expect(page22Img.className).toContain('opacity-0')
+
+        // Switching theme updates the shimmer surface to match Sepia and Night themes
+        await user.click(screen.getByRole('button', { name: /reader display options/i }))
+        await user.click(screen.getByRole('button', { name: 'Sepia' }))
+        expect(screen.getByTestId('page-load-shimmer').firstElementChild.className).toContain('bg-[#e4d5b0]/80')
+
+        await user.click(screen.getByRole('button', { name: 'Night' }))
+        expect(screen.getByTestId('page-load-shimmer').firstElementChild.className).toContain('bg-slate-900/80')
+
+        // Once the image finishes loading, shimmer disappears and image fades to opacity-100
+        fireEvent.load(page22Img)
+        expect(screen.queryByTestId('page-load-shimmer')).not.toBeInTheDocument()
+        expect(page22Img.className).toContain('opacity-100')
+
+        // Turning to an uncached next page re-shows the shimmer for Page 23 until it loads
+        await user.click(screen.getByRole('button', { name: /← next/i }))
+        const page23Img = screen.getByRole('img', { name: 'Quran Page 23' })
+        const nextShimmer = screen.getByTestId('page-load-shimmer')
+        expect(nextShimmer).toHaveAttribute('aria-label', 'Loading Quran Page 23')
+        expect(page23Img.className).toContain('opacity-0')
+
+        fireEvent.load(page23Img)
+        expect(screen.queryByTestId('page-load-shimmer')).not.toBeInTheDocument()
+        expect(page23Img.className).toContain('opacity-100')
+    })
+
+    it('shows a retryable error fallback if a Mushaf page scan fails to load', async () => {
+        const user = userEvent.setup()
+        renderReader('/read?khatmId=khatm-1&surah=2&ayah=142') // Page 22
+
+        const page22Img = screen.getByRole('img', { name: 'Quran Page 22' })
+        expect(screen.getByTestId('page-load-shimmer')).toBeInTheDocument()
+
+        // Simulate failed image load (e.g., offline + uncached page)
+        fireEvent.error(page22Img)
+        expect(screen.queryByTestId('page-load-shimmer')).not.toBeInTheDocument()
+        const errorCard = screen.getByTestId('page-load-error')
+        expect(errorCard).toHaveTextContent("Couldn't load Page 22")
+
+        // Clicking Retry remounts the image, shows the shimmer again, and recovers on load
+        await user.click(screen.getByRole('button', { name: /retry/i }))
+        expect(screen.queryByTestId('page-load-error')).not.toBeInTheDocument()
+        expect(screen.getByTestId('page-load-shimmer')).toBeInTheDocument()
+
+        const retriedImg = screen.getByRole('img', { name: 'Quran Page 22' })
+        fireEvent.load(retriedImg)
+        expect(screen.queryByTestId('page-load-shimmer')).not.toBeInTheDocument()
+        expect(retriedImg.className).toContain('opacity-100')
+    })
 })
