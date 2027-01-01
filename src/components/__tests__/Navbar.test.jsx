@@ -43,19 +43,34 @@ describe('Navbar', () => {
         expect(mockAuthState.signInWithGoogle).toHaveBeenCalledTimes(1)
     })
 
-    it('lets authenticated users toggle Debug Forecasts (persisted) and sign out', async () => {
+    it('folds Debug Forecasts under Advanced settings, persists toggles, and supports sign out', async () => {
         const user = userEvent.setup()
         mockAuthState.user = { id: 'user-1', email: 'reader@example.com' }
         renderNavbar('/')
 
-        await user.click(screen.getByRole('button', { name: /settings/i }))
+        await user.click(screen.getByRole('button', { name: /^settings$/i }))
+
+        // Advanced settings starts folded by default
+        const advancedToggle = screen.getByRole('button', { name: /advanced settings/i })
+        expect(advancedToggle).toHaveAttribute('aria-expanded', 'false')
+        expect(screen.queryByText('Show Debug Forecasts')).not.toBeInTheDocument()
+
+        // Expand Advanced settings and toggle debug forecasts switch
+        await user.click(advancedToggle)
+        expect(advancedToggle).toHaveAttribute('aria-expanded', 'true')
         expect(screen.getByText('Show Debug Forecasts')).toBeInTheDocument()
 
-        // Toggle debug forecasts switch
-        const settingsMenu = screen.getByText('Show Debug Forecasts').closest('div').parentElement
-        const toggleButton = settingsMenu.querySelector('button')
-        await user.click(toggleButton)
+        const debugSwitch = screen.getByRole('switch', { name: /show debug forecasts/i })
+        expect(debugSwitch).toHaveAttribute('aria-checked', 'false')
+        await user.click(debugSwitch)
+        expect(debugSwitch).toHaveAttribute('aria-checked', 'true')
         expect(JSON.parse(localStorage.getItem('quran_tracker_show_debug'))).toBe(true)
+
+        // Closing and reopening Settings starts Advanced settings folded again
+        await user.click(screen.getByRole('button', { name: /close settings/i }))
+        await user.click(screen.getByRole('button', { name: /^settings$/i }))
+        expect(screen.getByRole('button', { name: /advanced settings/i })).toHaveAttribute('aria-expanded', 'false')
+        expect(screen.queryByText('Show Debug Forecasts')).not.toBeInTheDocument()
 
         // Switch reader appearance to Night and verify persistence
         await user.click(screen.getByRole('button', { name: 'Night' }))

@@ -2,7 +2,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useState, useEffect, useRef } from 'react'
 import { useSettings } from '../context/SettingsContext'
-import { BookOpen, Settings, X, LogOut } from 'lucide-react'
+import { BookOpen, ChevronDown, Settings, X, LogOut } from 'lucide-react'
 import type { AppTheme, ReaderTheme } from '../types/quran'
 
 const APP_THEME_OPTIONS: ReadonlyArray<{ id: AppTheme; label: string }> = [
@@ -41,17 +41,24 @@ export const Navbar = () => {
         setIsSwipeEnabled,
     } = useSettings()
     const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+    const [isAdvancedOpen, setIsAdvancedOpen] = useState(false)
     const [isTouchDevice] = useState<boolean>(detectTouchDevice)
     const settingsRef = useRef<HTMLDivElement | null>(null)
     const location = useLocation()
     const isReading = location.pathname.startsWith('/read')
     const khatmId = new URLSearchParams(location.search).get('khatmId')
 
+    const closeSettings = () => {
+        setIsSettingsOpen(false)
+        setIsAdvancedOpen(false)
+    }
+
     // Close settings if clicked outside
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (settingsRef.current && event.target instanceof Node && !settingsRef.current.contains(event.target)) {
                 setIsSettingsOpen(false)
+                setIsAdvancedOpen(false)
             }
         }
         document.addEventListener('mousedown', handleClickOutside)
@@ -89,7 +96,13 @@ export const Navbar = () => {
 
                         <div className="relative" ref={settingsRef}>
                             <button
-                                onClick={() => setIsSettingsOpen(!isSettingsOpen)}
+                                onClick={() => {
+                                    if (isSettingsOpen) {
+                                        closeSettings()
+                                    } else {
+                                        setIsSettingsOpen(true)
+                                    }
+                                }}
                                 className="p-2 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 transition-colors rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 outline-none"
                                 aria-label="Settings"
                                 aria-expanded={isSettingsOpen}
@@ -102,7 +115,7 @@ export const Navbar = () => {
                                 <div className="absolute right-0 top-14 mt-1 w-72 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 overflow-hidden text-left z-50 animate-popover-in origin-top-right">
                                     <div className="flex justify-between items-center p-4 border-b border-slate-100 dark:border-slate-700">
                                         <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Settings</h3>
-                                        <button onClick={() => setIsSettingsOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors p-1 bg-slate-50 dark:bg-slate-700 rounded-md" aria-label="Close settings">
+                                        <button onClick={closeSettings} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors p-1 bg-slate-50 dark:bg-slate-700 rounded-md" aria-label="Close settings">
                                             <X className="w-4 h-4" aria-hidden="true" />
                                         </button>
                                     </div>
@@ -180,17 +193,38 @@ export const Navbar = () => {
                                         )}
 
                                         {user && (
-                                            <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-700/70">
-                                                <div className="pr-4">
-                                                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Show Debug Forecasts</p>
-                                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Display alternative mathematical completion projections.</p>
-                                                </div>
+                                            <div className="pt-4 border-t border-slate-100 dark:border-slate-700/70">
                                                 <button
-                                                    onClick={() => setShowDebug(!showDebug)}
-                                                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${showDebug ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-slate-600'}`}
+                                                    type="button"
+                                                    onClick={() => setIsAdvancedOpen((prev) => !prev)}
+                                                    aria-expanded={isAdvancedOpen}
+                                                    className="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors cursor-pointer"
                                                 >
-                                                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${showDebug ? 'translate-x-5' : 'translate-x-0'}`}></span>
+                                                    <span>Advanced settings</span>
+                                                    <ChevronDown
+                                                        className={`w-4 h-4 transition-transform ${isAdvancedOpen ? 'rotate-180' : ''}`}
+                                                        aria-hidden="true"
+                                                    />
                                                 </button>
+
+                                                {isAdvancedOpen && (
+                                                    <div className="flex items-center justify-between pt-3 animate-fade-in">
+                                                        <div className="pr-4">
+                                                            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Show Debug Forecasts</p>
+                                                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Display alternative mathematical completion projections.</p>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            role="switch"
+                                                            aria-checked={showDebug}
+                                                            aria-label="Show debug forecasts"
+                                                            onClick={() => setShowDebug(!showDebug)}
+                                                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${showDebug ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-slate-600'}`}
+                                                        >
+                                                            <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${showDebug ? 'translate-x-5' : 'translate-x-0'}`}></span>
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </div>
                                         )}
                                     </div>
@@ -199,7 +233,7 @@ export const Navbar = () => {
                                         <div className="p-4 bg-slate-50 dark:bg-slate-800/80 border-t border-slate-100 dark:border-slate-700 border-dashed">
                                             <button
                                                 onClick={() => {
-                                                    setIsSettingsOpen(false)
+                                                    closeSettings()
                                                     signOut()
                                                 }}
                                                 className="w-full px-4 py-2.5 text-sm font-medium text-red-600 dark:text-red-400 bg-red-50 hover:bg-red-100 dark:bg-red-500/10 dark:hover:bg-red-500/20 rounded-lg transition-colors flex justify-center items-center gap-2"
