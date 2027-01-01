@@ -12,6 +12,7 @@ import type { AppTheme, ReaderTheme } from '../types/quran'
 const VALID_APP_THEMES: readonly AppTheme[] = ['light', 'dark', 'system']
 const VALID_READER_THEMES: readonly ReaderTheme[] = ['paper', 'sepia', 'night']
 const APP_THEME_STORAGE_KEY = 'quran_tracker_theme'
+const SWIPE_STORAGE_KEY = 'quran_swipe_enabled'
 const noop = () => {}
 
 const isAppTheme = (value: string | null): value is AppTheme =>
@@ -29,6 +30,8 @@ export interface SettingsContextValue {
     setReaderTheme: (nextTheme: ReaderTheme) => void
     isFocusMode: boolean
     setIsFocusMode: Dispatch<SetStateAction<boolean>>
+    isSwipeEnabled: boolean
+    setIsSwipeEnabled: Dispatch<SetStateAction<boolean>>
 }
 
 const SettingsContext = createContext<SettingsContextValue>({
@@ -40,6 +43,8 @@ const SettingsContext = createContext<SettingsContextValue>({
     setReaderTheme: noop,
     isFocusMode: false,
     setIsFocusMode: noop,
+    isSwipeEnabled: false,
+    setIsSwipeEnabled: noop,
 })
 
 const applyDocumentTheme = (theme: AppTheme): void => {
@@ -76,6 +81,10 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
     })
 
     const [isFocusMode, setIsFocusMode] = useState(false)
+
+    const [isSwipeEnabled, setIsSwipeEnabled] = useState<boolean>(() => {
+        return localStorage.getItem(SWIPE_STORAGE_KEY) === 'true'
+    })
 
     const setTheme = (nextTheme: AppTheme) => {
         if (isAppTheme(nextTheme)) {
@@ -123,6 +132,10 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
         localStorage.setItem('quran_tracker_reader_theme', readerTheme)
     }, [readerTheme])
 
+    useEffect(() => {
+        localStorage.setItem(SWIPE_STORAGE_KEY, String(isSwipeEnabled))
+    }, [isSwipeEnabled])
+
     return (
         <SettingsContext.Provider
             value={{
@@ -134,6 +147,8 @@ export const SettingsProvider = ({ children }: SettingsProviderProps) => {
                 setReaderTheme,
                 isFocusMode,
                 setIsFocusMode,
+                isSwipeEnabled,
+                setIsSwipeEnabled,
             }}
         >
             {children}

@@ -3,12 +3,15 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider, Link, Outlet, useLocation } from 'react-router-dom'
 import { Reader } from '../Reader'
+import { Navbar } from '../../components/Navbar'
 import { SettingsProvider } from '../../context/SettingsContext'
 import { TestQueryProvider } from '../../test/queryTestUtils'
 import pageMapping from '../../data/page-verse-mapping.json'
 
 const mockAuthState = {
     user: { id: 'user-1' },
+    signInWithGoogle: vi.fn(),
+    signOut: vi.fn(),
 }
 
 const {
@@ -41,6 +44,7 @@ function TestShell() {
     const location = useLocation()
     return (
         <>
+            <Navbar />
             <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>
             <Link to="/khatm/khatm-1">Back to Khatm</Link>
             <Outlet />
@@ -326,7 +330,7 @@ describe('Reader page', () => {
         expect(logPageRangeReadMock).not.toHaveBeenCalled()
     })
 
-    it('enables RTL touch swipe navigation on touch devices when toggled on', async () => {
+    it('enables RTL touch swipe navigation on touch devices when toggled on in main Settings', async () => {
         const user = userEvent.setup()
         Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 1 })
 
@@ -340,9 +344,9 @@ describe('Reader page', () => {
         fireEvent.touchEnd(scrollRegion)
         expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
 
-        // Open compact display options popover and enable swipe toggle
-        await user.click(screen.getByRole('button', { name: /reader display options/i }))
-        const toggle = screen.getByRole('checkbox')
+        // Open main Settings menu and enable swipe toggle
+        await user.click(screen.getByRole('button', { name: /^settings$/i }))
+        const toggle = screen.getByRole('switch', { name: /swipe to turn pages/i })
         await user.click(toggle)
         expect(localStorage.getItem('quran_swipe_enabled')).toBe('true')
 
@@ -359,7 +363,7 @@ describe('Reader page', () => {
         expect(screen.getByRole('img', { name: 'Quran Page 2' })).toBeInTheDocument()
     })
 
-    it('switches reader appearance via compact display options popover, persists selection, and closes on Escape/outside click', async () => {
+    it('switches reader appearance via main Settings menu without a separate Reader appearance popover', async () => {
         const user = userEvent.setup()
         const { container } = renderReader('/read?khatmId=khatm-1&surah=2&ayah=1')
 
@@ -368,14 +372,10 @@ describe('Reader page', () => {
 
         expect(root).toHaveAttribute('data-reader-theme', 'paper')
         expect(root.className).toContain('bg-[#fffcdd]')
+        expect(screen.queryByRole('button', { name: /reader display options/i })).not.toBeInTheDocument()
         expect(screen.queryByTestId('reader-options-popover')).not.toBeInTheDocument()
 
-        const optionsTrigger = screen.getByRole('button', { name: /reader display options/i })
-        expect(optionsTrigger).toHaveAttribute('aria-expanded', 'false')
-
-        await user.click(optionsTrigger)
-        expect(optionsTrigger).toHaveAttribute('aria-expanded', 'true')
-        expect(screen.getByTestId('reader-options-popover')).toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: /^settings$/i }))
 
         await user.click(screen.getByRole('button', { name: 'Sepia' }))
         expect(root).toHaveAttribute('data-reader-theme', 'sepia')
@@ -388,17 +388,6 @@ describe('Reader page', () => {
         expect(root.className).toContain('bg-[#14171d]')
         expect(pageImg.className).toContain('invert-[.91]')
         expect(localStorage.getItem('quran_tracker_reader_theme')).toBe('night')
-
-        // Pressing Escape closes the popover without entering Focus Mode
-        await user.keyboard('{Escape}')
-        expect(screen.queryByTestId('reader-options-popover')).not.toBeInTheDocument()
-        expect(optionsTrigger).toHaveAttribute('aria-expanded', 'false')
-
-        // Re-open and close via clicking outside
-        await user.click(optionsTrigger)
-        expect(screen.getByTestId('reader-options-popover')).toBeInTheDocument()
-        fireEvent.mouseDown(document.body)
-        expect(screen.queryByTestId('reader-options-popover')).not.toBeInTheDocument()
     })
 
     it('supports RTL keyboard shortcuts (ArrowLeft = Next, ArrowRight = Prev) and preloads adjacent page images', async () => {
@@ -527,8 +516,8 @@ describe('Reader page', () => {
         expect(shimmer.firstElementChild.className).toContain('bg-[#f6f1c9]/80')
         expect(page22Img.className).toContain('opacity-0')
 
-        // Switching theme updates the shimmer surface to match Sepia and Night themes
-        await user.click(screen.getByRole('button', { name: /reader display options/i }))
+        // Switching theme in main Settings updates the shimmer surface to match Sepia and Night themes
+        await user.click(screen.getByRole('button', { name: /^settings$/i }))
         await user.click(screen.getByRole('button', { name: 'Sepia' }))
         expect(screen.getByTestId('page-load-shimmer').firstElementChild.className).toContain('bg-[#e4d5b0]/80')
 

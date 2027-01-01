@@ -17,10 +17,31 @@ const READER_THEME_OPTIONS: ReadonlyArray<{ id: ReaderTheme; label: string }> = 
     { id: 'night', label: 'Night' },
 ]
 
+const detectTouchDevice = (): boolean => {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
+    const legacyNavigator = navigator as Navigator & { msMaxTouchPoints?: number }
+    return (
+        navigator.maxTouchPoints > 0 ||
+        (legacyNavigator.msMaxTouchPoints ?? 0) > 0 ||
+        (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+    )
+}
+
 export const Navbar = () => {
     const { user, signInWithGoogle, signOut } = useAuth()
-    const { theme, setTheme, showDebug, setShowDebug, readerTheme, setReaderTheme, isFocusMode } = useSettings()
+    const {
+        theme,
+        setTheme,
+        showDebug,
+        setShowDebug,
+        readerTheme,
+        setReaderTheme,
+        isFocusMode,
+        isSwipeEnabled,
+        setIsSwipeEnabled,
+    } = useSettings()
     const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+    const [isTouchDevice] = useState<boolean>(detectTouchDevice)
     const settingsRef = useRef<HTMLDivElement | null>(null)
     const location = useLocation()
     const isReading = location.pathname.startsWith('/read')
@@ -138,6 +159,25 @@ export const Navbar = () => {
                                                 ))}
                                             </div>
                                         </div>
+
+                                        {isTouchDevice && (
+                                            <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-700/70">
+                                                <div className="pr-4">
+                                                    <p className="text-sm font-medium text-slate-700 dark:text-slate-300">Swipe to Turn Pages</p>
+                                                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Swipe left or right in the reader to flip pages.</p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    role="switch"
+                                                    aria-checked={isSwipeEnabled}
+                                                    aria-label="Swipe to turn pages"
+                                                    onClick={() => setIsSwipeEnabled((prev) => !prev)}
+                                                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${isSwipeEnabled ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-slate-600'}`}
+                                                >
+                                                    <span className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${isSwipeEnabled ? 'translate-x-5' : 'translate-x-0'}`}></span>
+                                                </button>
+                                            </div>
+                                        )}
 
                                         {user && (
                                             <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-700/70">

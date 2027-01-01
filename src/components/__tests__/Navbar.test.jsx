@@ -142,4 +142,35 @@ describe('Navbar', () => {
         expect(versionFooter).toHaveTextContent(/Build.*·\s*[0-9a-f]{7}|dev/i)
         expect(versionFooter).toHaveTextContent(/\d{4}-\d{2}-\d{2}/)
     })
+
+    it('shows the Swipe to Turn Pages toggle in Settings only on touch devices and persists selection', async () => {
+        const user = userEvent.setup()
+
+        // Non-touch desktop: toggle is hidden
+        Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 0 })
+        const { unmount } = renderNavbar('/')
+        await user.click(screen.getByRole('button', { name: /settings/i }))
+        expect(screen.queryByRole('switch', { name: /swipe to turn pages/i })).not.toBeInTheDocument()
+        unmount()
+
+        // Touch device: toggle is visible and persists quran_swipe_enabled
+        Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 1 })
+        try {
+            renderNavbar('/')
+            await user.click(screen.getByRole('button', { name: /settings/i }))
+
+            const swipeSwitch = screen.getByRole('switch', { name: /swipe to turn pages/i })
+            expect(swipeSwitch).toHaveAttribute('aria-checked', 'false')
+
+            await user.click(swipeSwitch)
+            expect(swipeSwitch).toHaveAttribute('aria-checked', 'true')
+            expect(localStorage.getItem('quran_swipe_enabled')).toBe('true')
+
+            await user.click(swipeSwitch)
+            expect(swipeSwitch).toHaveAttribute('aria-checked', 'false')
+            expect(localStorage.getItem('quran_swipe_enabled')).toBe('false')
+        } finally {
+            Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 0 })
+        }
+    })
 })
